@@ -25,7 +25,7 @@ internal fun RowScope.ActiveCallControls(
     onSwitchCamera: () -> Unit,
 ) {
     val tokens = messengerTokens
-    if (featureEnabled(FeatureFlag.CALLS_SPEAKER)) {
+    if (state.speakerOn || featureEnabled(FeatureFlag.CALLS_SPEAKER)) {
         CallControlButton(
             Icons.Default.VolumeUp,
             "Speaker",

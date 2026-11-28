@@ -5,6 +5,9 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.messenger.data.local.prefs.ThemePreferenceStore
+import com.example.messenger.domain.featureflag.FeatureFlag
+import com.example.messenger.domain.featureflag.FeatureFlags
+import com.example.messenger.domain.featureflag.refuses
 import com.example.messenger.presentation.theme.ThemeMode
 import com.example.messenger.presentation.theme.backgroundKeyFor
 import com.example.messenger.presentation.theme.model.AppFont
@@ -25,6 +28,7 @@ import javax.inject.Inject
 class AppearanceViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val themePreferenceStore: ThemePreferenceStore,
+    private val featureFlags: FeatureFlags,
 ) : ViewModel() {
 
     val themeMode: StateFlow<ThemeMode> = themePreferenceStore.themeMode
@@ -49,36 +53,44 @@ class AppearanceViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun setDarkTheme(enabled: Boolean) {
+        if (featureFlags.refuses(FeatureFlag.APPEARANCE_DARK_THEME)) return
         viewModelScope.launch {
             themePreferenceStore.setThemeMode(if (enabled) ThemeMode.DARK else ThemeMode.LIGHT)
         }
     }
 
     fun setBackground(key: String) {
+        if (featureFlags.refuses(FeatureFlag.APPEARANCE_WALLPAPERS)) return
         viewModelScope.launch { themePreferenceStore.setBackground(key) }
     }
 
     fun previewIntensity(value: Float) {
+        if (featureFlags.refuses(FeatureFlag.APPEARANCE_WALLPAPER_INTENSITY)) return
         themePreferenceStore.previewIntensity(value)
     }
 
     fun commitIntensity(value: Float) {
+        if (featureFlags.refuses(FeatureFlag.APPEARANCE_WALLPAPER_INTENSITY)) return
         viewModelScope.launch { themePreferenceStore.setIntensity(value) }
     }
 
     fun setBarPosition(position: BarPosition) {
+        if (featureFlags.refuses(FeatureFlag.APPEARANCE_BAR_POSITION)) return
         viewModelScope.launch { themePreferenceStore.setBarPosition(position) }
     }
 
     fun setTextSize(size: AppTextSize) {
+        if (featureFlags.refuses(FeatureFlag.APPEARANCE_TEXT_SIZE)) return
         viewModelScope.launch { themePreferenceStore.setTextSize(size) }
     }
 
     fun setAppFont(font: AppFont) {
+        if (featureFlags.refuses(FeatureFlag.APPEARANCE_FONT)) return
         viewModelScope.launch { themePreferenceStore.setAppFont(font) }
     }
 
     fun importWallpaper(uri: Uri) {
+        if (featureFlags.refuses(FeatureFlag.APPEARANCE_CUSTOM_WALLPAPER)) return
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 val id = System.currentTimeMillis().toString()
@@ -94,11 +106,13 @@ class AppearanceViewModel @Inject constructor(
     }
 
     fun renameWallpaper(id: String, name: String) {
+        if (featureFlags.refuses(FeatureFlag.APPEARANCE_CUSTOM_WALLPAPER)) return
         val trimmed = name.trim().ifBlank { return }
         viewModelScope.launch { themePreferenceStore.renameWallpaper(id, trimmed) }
     }
 
     fun deleteWallpaper(id: String) {
+        if (featureFlags.refuses(FeatureFlag.APPEARANCE_CUSTOM_WALLPAPER)) return
         viewModelScope.launch(Dispatchers.IO) {
             if (background.value == backgroundKeyFor(id)) {
                 themePreferenceStore.setBackground("neutral")

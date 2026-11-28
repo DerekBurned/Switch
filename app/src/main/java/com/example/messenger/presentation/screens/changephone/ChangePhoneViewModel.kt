@@ -33,6 +33,7 @@ class ChangePhoneViewModel @Inject constructor(
         const val KEY_NEW_ISO = "change_phone_new_iso"
         const val KEY_NEW_NUMBER = "change_phone_new_number"
         const val KEY_REAUTH_AT = "change_phone_reauth_at"
+        const val KEY_PROFILE_PENDING = "change_phone_profile_pending"
 
         const val REAUTH_VALIDITY_MS = 3 * 60 * 1000L
 
@@ -46,6 +47,7 @@ class ChangePhoneViewModel @Inject constructor(
             val persistedCurrent = handle.get<String>(KEY_CURRENT_PHONE).orEmpty()
             val persistedIso = handle.get<String>(KEY_NEW_ISO).orEmpty()
             val persistedNumber = handle.get<String>(KEY_NEW_NUMBER).orEmpty()
+            val profilePending = handle.get<Boolean>(KEY_PROFILE_PENDING) ?: false
             val country = Countries.all.firstOrNull { it.isoCode == persistedIso }
                 ?: Countries.default
 
@@ -59,6 +61,12 @@ class ChangePhoneViewModel @Inject constructor(
                 currentPhone = currentPhone,
                 newCountry = country,
                 newNationalNumber = persistedNumber,
+                profileSyncPending = profilePending,
+                error = if (profilePending) {
+                    UiText.StringResource(R.string.change_phone_error_profile_update_failed)
+                } else {
+                    null
+                },
             )
         }
     }
@@ -84,6 +92,7 @@ class ChangePhoneViewModel @Inject constructor(
             ChangePhoneIntent.VerifyCurrentOtp -> verifyCurrentOtp()
             is ChangePhoneIntent.SendCodeToNewPhone -> sendCodeToNewPhone(intent.activity)
             ChangePhoneIntent.VerifyNewOtp -> verifyNewOtp()
+            ChangePhoneIntent.RetryProfileUpdate -> retryProfileUpdate()
             ChangePhoneIntent.GoBack -> goBack()
         }
     }
@@ -205,16 +214,41 @@ class ChangePhoneViewModel @Inject constructor(
                 }
                 return@launch
             }
-            val s = currentState
-            val newPhoneNumber = PhoneNumber(
-                countryCode = s.newCountry.dialCode,
-                number = s.newNationalNumber,
-            )
-            userRepository.updateUserProfile(mapOf("phoneNumber" to newPhoneNumber))
-            clearPersistedFormState()
-            setState { copy(isLoading = false) }
-            emitEffect(ChangePhoneEffect.Done)
+            savedStateHandle[KEY_PROFILE_PENDING] = true
+            setState { copy(profileSyncPending = true) }
+            saveNewPhoneToProfile()
         }
+    }
+
+    private fun retryProfileUpdate() {
+        if (!currentState.profileSyncPending) return
+        viewModelScope.launch {
+            setState { copy(isLoading = true, error = null) }
+            saveNewPhoneToProfile()
+        }
+    }
+
+    private suspend fun saveNewPhoneToProfile() {
+        val s = currentState
+        val newPhoneNumber = PhoneNumber(
+            countryCode = s.newCountry.dialCode,
+            number = s.newNationalNumber,
+        )
+        userRepository.updateUserProfile(mapOf("phoneNumber" to newPhoneNumber)).fold(
+            onSuccess = {
+                clearPersistedFormState()
+                setState { copy(isLoading = false, profileSyncPending = false) }
+                emitEffect(ChangePhoneEffect.Done)
+            },
+            onFailure = {
+                setState {
+                    copy(
+                        isLoading = false,
+                        error = UiText.StringResource(R.string.change_phone_error_profile_update_failed),
+                    )
+                }
+            },
+        )
     }
 
     private fun goBack() {
@@ -256,6 +290,7 @@ class ChangePhoneViewModel @Inject constructor(
         savedStateHandle[KEY_NEW_NUMBER] = ""
         savedStateHandle[KEY_NEW_ISO] = ""
         savedStateHandle[KEY_REAUTH_AT] = 0L
+        savedStateHandle[KEY_PROFILE_PENDING] = false
     }
 
     private fun sendOtp(

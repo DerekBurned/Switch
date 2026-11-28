@@ -1,6 +1,7 @@
 package com.example.messenger.data.remote.firebase
 
 import android.util.Log
+import com.example.messenger.data.device.DeviceRegistry
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -13,7 +14,7 @@ import javax.inject.Singleton
 class FcmTokenSyncer @Inject constructor(
     private val auth: FirebaseAuth,
     private val messagingManager: FirebaseMessagingManager,
-    private val firestoreService: FirestoreService,
+    private val deviceRegistry: DeviceRegistry,
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -31,11 +32,15 @@ class FcmTokenSyncer @Inject constructor(
         }
     }
 
+    fun resync(uid: String) {
+        syncFor(uid)
+    }
+
     private fun syncFor(uid: String) {
         scope.launch {
             messagingManager.getFcmToken()
                 .onSuccess { token ->
-                    val result = firestoreService.updateFcmToken(uid, token)
+                    val result = deviceRegistry.register(uid, token)
                     if (result.isSuccess) {
                         lastSyncedUid = uid
                         Log.d(TAG, "FCM token synced")

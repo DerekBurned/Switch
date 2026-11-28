@@ -4,6 +4,9 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.example.messenger.R
 import com.example.messenger.data.remote.auth.FirebaseAuthService
+import com.example.messenger.domain.featureflag.FeatureFlag
+import com.example.messenger.domain.featureflag.FeatureFlags
+import com.example.messenger.domain.featureflag.refuses
 import com.example.messenger.domain.repository.IUserRepository
 import com.example.messenger.presentation.base.UiText
 import com.example.messenger.presentation.base.mvi.MviViewModel
@@ -16,6 +19,7 @@ import javax.inject.Inject
 class EditProfileViewModel @Inject constructor(
     private val userRepository: IUserRepository,
     private val firebaseAuthService: FirebaseAuthService,
+    private val featureFlags: FeatureFlags,
     private val savedStateHandle: SavedStateHandle,
 ) : MviViewModel<EditProfileUiState, EditProfileIntent, EditProfileEffect>(
     initialState = EditProfileUiState(
@@ -51,7 +55,7 @@ class EditProfileViewModel @Inject constructor(
                 savedStateHandle[KEY_DOB] = intent.value
                 setState { copy(dob = intent.value) }
             }
-            EditProfileIntent.Save -> save()
+            EditProfileIntent.Save -> if (!featureFlags.refuses(FeatureFlag.PROFILE_EDIT)) save()
             EditProfileIntent.ClearError -> setState { copy(error = null) }
         }
     }

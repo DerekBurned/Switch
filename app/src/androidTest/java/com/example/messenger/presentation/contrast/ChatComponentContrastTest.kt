@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.messenger.data.media.ClipPlaybackState
 import com.example.messenger.domain.model.MessageStatus
@@ -268,7 +269,7 @@ class ChatComponentContrastTest {
     @Composable
     private fun Composer(uiState: ChatUiState) {
         MessageComposer(
-            messageText = "",
+            messageText = TextFieldValue(""),
             uiState = uiState,
             onMessageTextChange = {},
             onSendClick = {},

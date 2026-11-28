@@ -95,7 +95,7 @@ fun ProfileScreen(
     if (showCamera && cameraEnabled) {
         CameraCaptureScreen(
             onResult = { uri, _, _ ->
-                viewModel.addPhoto(uri)
+                viewModel.addCameraPhoto(uri)
                 showCamera = false
             },
             onDismiss = { showCamera = false },

@@ -12,4 +12,5 @@ data class ChatMessage(
     val replyToMessageId: String? = null,
     val replyToText: String? = null,
     val replyToSenderLabel: String? = null,
+    val id: String = "",
 )

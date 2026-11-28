@@ -3,11 +3,29 @@
 import * as admin from "firebase-admin";
 import {logger} from "firebase-functions";
 import {setGlobalOptions} from "firebase-functions/v2";
-import {onDocumentCreated} from "firebase-functions/v2/firestore";
+import {onDocumentCreated, onDocumentWritten} from "firebase-functions/v2/firestore";
 import {onValueCreated} from "firebase-functions/v2/database";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {defineSecret} from "firebase-functions/params";
 import {RtcTokenBuilder, RtcRole} from "agora-token";
+import {
+  DEVICE_ROWS_READ,
+  DeviceRow,
+  DeviceState,
+  MAX_TOKENS_PER_SEND,
+  PushTarget,
+  callPushData,
+  dedupeTargets,
+  deviceLinkedPushData,
+  inBatches,
+  otherDevices,
+  ringTargets,
+  staleTargets,
+  stillHoldsToken,
+  targetsFor,
+  wasLinked,
+} from "./push";
+import {CALL_CHANNELS_PATH, isCallChannelName, isCallParticipant} from "./callAccess";
 
 admin.initializeApp();
 
@@ -44,6 +62,74 @@ interface UserDoc {
   fcmToken?: string;
   avatarUrl?: string;
 }
+
+async function pushTargetsFor(uid: string, user: UserDoc | undefined): Promise<PushTarget[]> {
+  const devices = await db.collection("users").doc(uid).collection("devices")
+    .orderBy("lastSeenAt", "desc")
+    .limit(DEVICE_ROWS_READ)
+    .get();
+  const rows: DeviceRow[] = devices.docs.map((doc) => ({id: doc.id, ...doc.data()}));
+  return targetsFor(uid, rows, user?.fcmToken);
+}
+
+async function sendToTargets(
+  targets: PushTarget[],
+  data: {[key: string]: string},
+): Promise<void> {
+  await Promise.all(inBatches(targets, MAX_TOKENS_PER_SEND).map((batch) => sendBatch(batch, data)));
+}
+
+async function sendBatch(
+  targets: PushTarget[],
+  data: {[key: string]: string},
+): Promise<void> {
+  const response = await messaging.sendEachForMulticast({
+    tokens: targets.map((t) => t.token),
+    data,
+    android: {priority: "high"},
+  });
+  if (response.failureCount === 0) return;
+  response.responses.forEach((r, i) => {
+    if (!r.success) {
+      logger.warn("FCM send failed", {uid: targets[i].uid, deviceId: targets[i].deviceId, error: r.error?.message});
+    }
+  });
+  const stale = staleTargets(targets, response.responses.map((r) => ({success: r.success, error: r.error})));
+  await Promise.all(stale.map(dropStaleToken));
+}
+
+async function dropStaleToken(target: PushTarget): Promise<void> {
+  const userRef = db.collection("users").doc(target.uid);
+  const ref = target.deviceId === null ? userRef : userRef.collection("devices").doc(target.deviceId);
+  try {
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (stillHoldsToken(snap.get("fcmToken"), target.token)) {
+        tx.update(ref, {fcmToken: admin.firestore.FieldValue.delete()});
+      }
+    });
+  } catch (error) {
+    logger.warn("Could not drop a stale FCM token", {uid: target.uid, deviceId: target.deviceId, error});
+  }
+}
+
+export const onDeviceWritten = onDocumentWritten(
+  "users/{uid}/devices/{deviceId}",
+  async (event) => {
+    const before = event.data?.before.data() as DeviceState | undefined;
+    const after = event.data?.after.data() as DeviceState | undefined;
+    if (!wasLinked(before, after)) return;
+    const {uid, deviceId} = event.params;
+    const userSnap = await db.collection("users").doc(uid).get();
+    const targets = otherDevices(
+      await pushTargetsFor(uid, userSnap.data() as UserDoc | undefined),
+      deviceId,
+      after?.fcmToken,
+    );
+    if (targets.length === 0) return;
+    await sendToTargets(targets, deviceLinkedPushData(deviceId, after?.name));
+  },
+);
 
 export const onMessageCreated = onDocumentCreated(
   "conversations/{conversationId}/messages/{messageId}",
@@ -83,10 +169,16 @@ export const onMessageCreated = onDocumentCreated(
     const senderName = sender.username ?? "New message";
     const senderAvatar = sender.avatarUrl ?? "";
 
-    const tokens = recipientSnaps
-      .map((s) => (s.data() as UserDoc | undefined)?.fcmToken)
-      .filter((t): t is string => typeof t === "string" && t.length > 0);
-    if (tokens.length === 0) {
+    const lookups = await Promise.allSettled(
+      recipients.map((uid, i) => pushTargetsFor(uid, recipientSnaps[i].data() as UserDoc | undefined)),
+    );
+    lookups.forEach((lookup, i) => {
+      if (lookup.status === "rejected") {
+        logger.warn("Could not read push targets", {uid: recipients[i], error: lookup.reason});
+      }
+    });
+    const targets = dedupeTargets(lookups.flatMap((lookup) => lookup.status === "fulfilled" ? lookup.value : []));
+    if (targets.length === 0) {
       logger.info("No FCM tokens for recipients", {conversationId, recipients});
       return;
     }
@@ -119,19 +211,7 @@ export const onMessageCreated = onDocumentCreated(
       }
     }
 
-    const response = await messaging.sendEachForMulticast({
-      tokens,
-      data,
-      android: {priority: "high"},
-    });
-
-    if (response.failureCount > 0) {
-      response.responses.forEach((r, i) => {
-        if (!r.success) {
-          logger.warn("FCM send failed", {token: tokens[i], error: r.error?.message});
-        }
-      });
-    }
+    await sendToTargets(targets, data);
   },
 );
 
@@ -159,26 +239,15 @@ export const onCallSignalCreated = onValueCreated(
       db.collection("users").doc(calleeId).get(),
       callerId ? db.collection("users").doc(callerId).get() : Promise.resolve(null),
     ]);
-    const callee = (calleeSnap.data() ?? {}) as UserDoc;
-    const token = callee.fcmToken;
-    if (!token) {
+    const callee = calleeSnap.data() as UserDoc | undefined;
+    const targets = ringTargets(await pushTargetsFor(calleeId, callee), callee?.fcmToken);
+    if (targets.length === 0) {
       logger.info("No FCM token for callee — cannot wake device", {calleeId});
       return;
     }
     const callerName = (callerSnap?.data() as UserDoc | undefined)?.username ?? callerId;
 
-    await messaging.send({
-      token,
-      data: {
-        type: "call",
-        callId,
-        callerId,
-        callerName,
-        channelName,
-        video: String(signal.video === true),
-      },
-      android: {priority: "high"},
-    });
+    await sendToTargets(targets, callPushData({callId, callerId, callerName, channelName, video: signal.video}));
   },
 );
 
@@ -211,14 +280,19 @@ function agoraUidFromUserId(userId: string): number {
 
 export const getRtcToken = onCall(
   {secrets: [agoraAppId, agoraAppCertificate]},
-  (request) => {
+  async (request) => {
     const userId = request.auth?.uid;
     if (!userId) {
       throw new HttpsError("unauthenticated", "Sign-in required.");
     }
     const channel = request.data?.channel;
-    if (typeof channel !== "string" || !/^call-[0-9a-fA-F-]{36}$/.test(channel)) {
+    if (!isCallChannelName(channel)) {
       throw new HttpsError("invalid-argument", "Bad channel name.");
+    }
+    const entry = await admin.database().ref(`${CALL_CHANNELS_PATH}/${channel}`).get();
+    if (!isCallParticipant(entry.val(), userId)) {
+      logger.warn("getRtcToken refused", {channel, userId});
+      throw new HttpsError("permission-denied", "Not a participant in this call.");
     }
     const appId = agoraAppId.value();
     const certificate = agoraAppCertificate.value();
@@ -250,6 +324,20 @@ async function bestEffort(label: string, uid: string, task: Promise<unknown>) {
   }
 }
 
+export const signOutEverywhere = onCall(async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) {
+    throw new HttpsError("unauthenticated", "Sign-in required.");
+  }
+  try {
+    await admin.auth().revokeRefreshTokens(uid);
+  } catch (error) {
+    logger.error("signOutEverywhere could not revoke the sessions", {uid, error});
+    throw new HttpsError("internal", "Could not sign out the other devices. Try again.");
+  }
+  return {signedOutAt: Date.now()};
+});
+
 export const deleteAccount = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid) {
@@ -279,6 +367,8 @@ export const deleteAccount = onCall(async (request) => {
   const rtdb = admin.database();
   await Promise.all([
     bestEffort("keys", uid, db.recursiveDelete(userRef.collection("keys"))),
+    bestEffort("recovery", uid, db.recursiveDelete(userRef.collection("recovery"))),
+    bestEffort("devices", uid, db.recursiveDelete(userRef.collection("devices"))),
     bestEffort(
       "contactAliases",
       uid,

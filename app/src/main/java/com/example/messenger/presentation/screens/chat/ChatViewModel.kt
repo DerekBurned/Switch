@@ -7,6 +7,7 @@ import androidx.camera.core.Preview
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.example.messenger.R
+import com.example.messenger.data.crypto.PeerKeyRegistry
 import com.example.messenger.data.media.ClipPlaybackController
 import com.example.messenger.data.media.ClipPlaybackState
 import com.example.messenger.data.media.ClipQueueItem
@@ -18,11 +19,15 @@ import com.example.messenger.data.media.VoiceRecorder
 import com.example.messenger.data.media.visibleTo
 import com.example.messenger.data.remote.auth.FirebaseAuthService
 import com.example.messenger.data.repository.RecentContactsRepository
+import com.example.messenger.domain.featureflag.FeatureFlag
+import com.example.messenger.domain.featureflag.FeatureFlags
+import com.example.messenger.domain.featureflag.refuses
 import com.example.messenger.domain.model.Message
 import com.example.messenger.domain.model.MessageStatus
 import com.example.messenger.domain.model.voicemessage.Clip
 import com.example.messenger.domain.model.voicemessage.ClipKind
 import com.example.messenger.domain.repository.IClipRepository
+import com.example.messenger.domain.repository.IConversationRepository
 import com.example.messenger.domain.repository.IMediaRepository
 import com.example.messenger.domain.service.ITypingService
 import com.example.messenger.domain.usecase.conversation.MarkConversationAsReadUseCase
@@ -76,6 +81,9 @@ class ChatViewModel @Inject constructor(
     private val playbackController: ClipPlaybackController,
     private val userRepository: com.example.messenger.domain.repository.IUserRepository,
     private val recentContactsRepository: RecentContactsRepository,
+    private val conversationRepository: IConversationRepository,
+    private val featureFlags: FeatureFlags,
+    private val peerKeyRegistry: PeerKeyRegistry,
     firebaseAuthService: FirebaseAuthService,
     savedStateHandle: SavedStateHandle,
 ) : MviViewModel<ChatUiState, ChatIntent, ChatEffect>(initialState = ChatUiState()) {
@@ -91,6 +99,7 @@ class ChatViewModel @Inject constructor(
     private var isTyping = false
     private var highlightClearJob: Job? = null
     private var openedAvatarRecorded: Boolean = false
+    private var conversationCreated = false
 
     private val markedAsReadIds = mutableSetOf<String>()
 
@@ -126,19 +135,38 @@ class ChatViewModel @Inject constructor(
             viewModelScope.launch {
                 recentContactsRepository.recordOpened(partnerId, partnerName, seededAvatarUrl)
             }
+            observePartnerKey()
         }
         if (conversationId.isNotBlank()) {
             loadMessages()
-            syncMessages()
-            markConversationRead()
             if (partnerId.isNotBlank()) {
                 observePartnerPresence()
             }
             observeTyping()
+            viewModelScope.launch {
+                val replacement = conversationRepository.observeAdoptedConversation(conversationId).first()
+                emitEffect(ChatEffect.ConversationReplaced(replacement))
+            }
+            viewModelScope.launch {
+                if (partnerId.isNotBlank() && currentUserId.isNotBlank()) {
+                    conversationRepository.restoreConversation(conversationId, listOf(currentUserId, partnerId))
+                }
+                conversationRepository.observeConversationCreated(conversationId).first { it }
+                conversationCreated = true
+                syncMessages()
+                markConversationRead()
+            }
         }
     }
 
+    private fun observePartnerKey() {
+        peerKeyRegistry.observeLatest(partnerId)
+            .catch { e -> Log.w(TAG, "Partner key observer errored", e) }
+            .launchIn(viewModelScope)
+    }
+
     private fun markConversationRead() {
+        if (!conversationCreated) return
         viewModelScope.launch {
             markConversationAsReadUseCase(conversationId)
         }
@@ -184,6 +212,8 @@ class ChatViewModel @Inject constructor(
     }
 
     override fun handleIntent(intent: ChatIntent) {
+        val flag = requiredFlag(intent)
+        if (flag != null && featureFlags.refuses(flag)) return
         when (intent) {
             is ChatIntent.TextChanged -> onTextChanged(intent.text)
             is ChatIntent.SendMessage -> sendMessage(intent.text)
@@ -197,6 +227,7 @@ class ChatViewModel @Inject constructor(
             ChatIntent.ClearForward -> setState { copy(forwardingMessage = null) }
             ChatIntent.ClearError -> setState { copy(error = null) }
             is ChatIntent.DownloadMedia -> mediaRepository.downloadMedia(intent.item)
+            is ChatIntent.ViewerDownload -> mediaRepository.downloadMedia(intent.item)
             is ChatIntent.CancelUpload -> mediaRepository.cancelUpload(intent.messageId, intent.itemId)
             is ChatIntent.CancelDownload -> mediaRepository.cancelDownload(intent.itemId)
             is ChatIntent.ToggleAttachment -> toggleAttachment(intent.uri, intent.kind)
@@ -219,6 +250,33 @@ class ChatViewModel @Inject constructor(
             is ChatIntent.CancelClipSend -> clipRepository.cancelSend(intent.messageId)
         }
     }
+
+    private fun requiredFlag(intent: ChatIntent): FeatureFlag? = when (intent) {
+        is ChatIntent.SetReplyTo -> FeatureFlag.MESSAGE_REPLY
+        is ChatIntent.JumpToMessage -> FeatureFlag.MESSAGE_REPLY_JUMP
+        is ChatIntent.DeleteMessage ->
+            if (intent.forEveryone) FeatureFlag.MESSAGE_DELETE_FOR_EVERYONE else FeatureFlag.MESSAGE_DELETE_FOR_ME
+        is ChatIntent.DownloadMedia -> FeatureFlag.MEDIA_DOWNLOAD
+        is ChatIntent.ViewerDownload -> FeatureFlag.MEDIA_VIEWER
+        is ChatIntent.CancelUpload, is ChatIntent.CancelDownload -> FeatureFlag.MEDIA_CANCEL_TRANSFER
+        is ChatIntent.ToggleAttachment -> FeatureFlag.MEDIA_SENDING
+        is ChatIntent.AddAttachment -> FeatureFlag.MEDIA_CAMERA
+        ChatIntent.StartRecording -> currentState.clipMode.flag
+        ChatIntent.LockRecording -> FeatureFlag.RECORDING_LOCK
+        ChatIntent.ToggleClipMode -> currentState.clipMode.toggled().flag
+        is ChatIntent.PlayClip -> if (isPlaying(intent.messageId)) null else FeatureFlag.CLIP_PLAYBACK
+        is ChatIntent.SeekClip -> FeatureFlag.CLIP_SEEK
+        else -> null
+    }
+
+    private val ClipKind.flag: FeatureFlag
+        get() = when (this) {
+            ClipKind.VOICE -> FeatureFlag.VOICE_MESSAGES
+            ClipKind.VIDEO -> FeatureFlag.VIDEO_NOTES
+        }
+
+    private fun isPlaying(messageId: String): Boolean =
+        playbackController.state.value.let { it.messageId == messageId && it.isPlaying }
 
     private fun startRecording() {
         setState { copy(micDenied = false) }
@@ -494,7 +552,7 @@ class ChatViewModel @Inject constructor(
     }
 
     private fun onTextChanged(text: String) {
-        if (text.isBlank()) {
+        if (text.isBlank() || !conversationCreated) {
             stopTyping()
             return
         }
@@ -524,6 +582,7 @@ class ChatViewModel @Inject constructor(
         typingHeartbeatJob = null
         typingStopJob?.cancel()
         typingStopJob = null
+        if (!conversationCreated) return
         viewModelScope.launch {
             try { typingService.clearTyping(conversationId) } catch (e: Exception) {
                 Log.w(TAG, "Typing clear failed", e)
@@ -614,7 +673,7 @@ class ChatViewModel @Inject constructor(
 
         typingHeartbeatJob?.cancel()
         typingStopJob?.cancel()
-        typingService.clearTypingNow(conversationId)
+        if (conversationCreated) typingService.clearTypingNow(conversationId)
         voiceRecorder.interrupt(conversationId)
         videoNoteRecorder.interrupt(conversationId)
     }

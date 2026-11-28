@@ -53,6 +53,7 @@ class CallForegroundService : Service() {
     @Inject lateinit var signalingService: ICallSignalingService
     @Inject lateinit var missedCallRecorder: MissedCallRecorder
     @Inject lateinit var tokenProvider: AgoraTokenProvider
+    @Inject lateinit var mediaGate: CallMediaGate
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var tickerJob: Job? = null
@@ -129,8 +130,7 @@ class CallForegroundService : Service() {
         ringingStarted = false
         unreachedRecorded = false
         endedRecorded = false
-        val isVideo = intent.getBooleanExtra(EXTRA_VIDEO, false)
-        val videoOn = isVideo && hasCameraPermission()
+        val media = mediaGate.media(intent.getBooleanExtra(EXTRA_VIDEO, false), hasCameraPermission())
         val call = ActiveCallHolder.ActiveCall(
             callId = intent.getStringExtra(EXTRA_CALL_ID).orEmpty(),
             callerId = intent.getStringExtra(EXTRA_CALLER_ID).orEmpty(),
@@ -139,32 +139,40 @@ class CallForegroundService : Service() {
             partnerName = intent.getStringExtra(EXTRA_PARTNER_NAME).orEmpty(),
             partnerPhone = intent.getStringExtra(EXTRA_PARTNER_PHONE).orEmpty(),
             isIncoming = false,
-            isVideoCall = isVideo,
-            localVideoOn = videoOn,
-            speakerOn = isVideo,
+            isVideoCall = media.video,
+            localVideoOn = media.camera,
+            speakerOn = media.speaker,
         )
         ActiveCallHolder.set(call)
-        if (!startForegroundCompat(buildOngoingNotification(call), withMicrophone = true, withCamera = videoOn)) return
+        if (!startForegroundCompat(buildOngoingNotification(call), withMicrophone = true, withCamera = media.camera)) return
 
         scope.launch {
-            runCatching {
-                signalingService.sendCallSignal(
-                    CallSignal(
-                        callId = call.callId,
-                        callerId = call.callerId,
-                        calleeId = call.calleeId,
-                        channelName = call.channelName,
-                        status = CallStatus.RINGING,
-                        timestamp = System.currentTimeMillis(),
-                        video = isVideo,
-                    ),
-                )
-            }
+            runCatching { missedCallRecorder.recordPlaced(call.callerId, call.calleeId) }
+                .onFailure { Log.w(TAG, "placed-call conversation failed", it) }
         }
-        acquireAudioFocus()
-        if (videoOn) callService.enableLocalVideo(true)
-        if (isVideo) callService.setSpeakerphone(true)
-        joinWithToken(call.channelName, uidFromUserId(call.callerId))
+        scope.signalThenJoin(
+            sendSignal = {
+                runCatching {
+                    signalingService.sendCallSignal(
+                        CallSignal(
+                            callId = call.callId,
+                            callerId = call.callerId,
+                            calleeId = call.calleeId,
+                            channelName = call.channelName,
+                            status = CallStatus.RINGING,
+                            timestamp = System.currentTimeMillis(),
+                            video = media.video,
+                        ),
+                    )
+                }.onFailure { Log.w(TAG, "Failed to send call signal", it) }
+            },
+            meanwhile = {
+                acquireAudioFocus()
+                if (media.camera) callService.enableLocalVideo(true)
+                if (media.speaker) callService.setSpeakerphone(true)
+            },
+            join = { fetchTokenAndJoin(call.channelName, uidFromUserId(call.callerId)) },
+        )
         observeRemoteStatus(call.calleeId, call.callId, isCaller = true)
         observeRingingAck(call.callerId, call.callId)
         startRequestingTimeout()
@@ -222,21 +230,21 @@ class CallForegroundService : Service() {
         val call = ActiveCallHolder.snapshot() ?: return
         ringTimeoutJob?.cancel()
         ringTimeoutJob = null
-        val videoOn = call.isVideoCall && hasCameraPermission()
+        val media = mediaGate.media(call.isVideoCall, hasCameraPermission())
         ActiveCallHolder.update {
             it.copy(
                 isIncoming = false,
                 isActive = true,
                 seconds = 0,
                 remotePresent = false,
-                localVideoOn = videoOn,
-                speakerOn = it.speakerOn || it.isVideoCall,
+                localVideoOn = media.camera,
+                speakerOn = it.speakerOn || media.speaker,
             )
         }
         if (!startForegroundCompat(
                 buildOngoingNotification(ActiveCallHolder.snapshot() ?: call),
                 withMicrophone = true,
-                withCamera = videoOn,
+                withCamera = media.camera,
             )
         ) {
             return
@@ -248,8 +256,8 @@ class CallForegroundService : Service() {
             }
         }
         acquireAudioFocus()
-        if (videoOn) callService.enableLocalVideo(true)
-        if (call.isVideoCall) callService.setSpeakerphone(true)
+        if (media.camera) callService.enableLocalVideo(true)
+        if (media.speaker) callService.setSpeakerphone(true)
         joinWithToken(call.channelName, uidFromUserId(call.calleeId))
         enterActiveState()
         reconcileConnection()
@@ -306,6 +314,7 @@ class CallForegroundService : Service() {
     private fun handleToggleSpeaker() {
         val call = ActiveCallHolder.snapshot() ?: return
         val speakerOn = !call.speakerOn
+        if (speakerOn && !mediaGate.allowsSpeaker()) return
         callService.setSpeakerphone(speakerOn)
         ActiveCallHolder.update { it.copy(speakerOn = speakerOn) }
         ActiveConnectionHolder.get(call.callId)?.applyAudioRoute(speakerOn)
@@ -327,8 +336,9 @@ class CallForegroundService : Service() {
             Log.w(TAG, "toggle camera ignored: CAMERA permission not granted")
             return
         }
+        if (turnOn && !mediaGate.allowsVideo()) return
         callService.enableLocalVideo(turnOn)
-        val speakerOn = call.speakerOn || turnOn
+        val speakerOn = call.speakerOn || (turnOn && mediaGate.allowsSpeaker())
         if (speakerOn != call.speakerOn) callService.setSpeakerphone(true)
         ActiveCallHolder.update { it.copy(localVideoOn = turnOn, speakerOn = speakerOn) }
         startForegroundCompat(
@@ -341,6 +351,7 @@ class CallForegroundService : Service() {
     private fun handleSwitchCamera() {
         val call = ActiveCallHolder.snapshot() ?: return
         if (!call.localVideoOn) return
+        if (!mediaGate.allowsFlipCamera()) return
         callService.switchCamera()
         ActiveCallHolder.update { it.copy(frontCamera = !it.frontCamera) }
     }
@@ -692,7 +703,7 @@ class CallForegroundService : Service() {
         }
 
         override fun onRemoteVideoStateChanged(uid: Int, on: Boolean) {
-            ActiveCallHolder.update { it.copy(remoteVideoOn = on) }
+            ActiveCallHolder.update { it.copy(remoteVideoOn = mediaGate.showsRemoteVideo(on)) }
         }
 
         override fun onError(code: Int) {
@@ -713,10 +724,12 @@ class CallForegroundService : Service() {
     }
 
     private fun joinWithToken(channelName: String, uid: Int) {
-        scope.launch {
-            val token = tokenProvider.fetchToken(channelName)
-            callService.joinChannel(channelName, uid, token)
-        }
+        scope.launch { fetchTokenAndJoin(channelName, uid) }
+    }
+
+    private suspend fun fetchTokenAndJoin(channelName: String, uid: Int) {
+        val token = tokenProvider.fetchToken(channelName)
+        callService.joinChannel(channelName, uid, token)
     }
 
     private fun acquireProximityLock() {
@@ -1018,5 +1031,18 @@ class CallForegroundService : Service() {
             .putExtra(EXTRA_PARTNER_NAME, partnerName)
             .putExtra(EXTRA_PARTNER_PHONE, partnerPhone)
             .putExtra(EXTRA_VIDEO, video)
+    }
+}
+
+internal fun CoroutineScope.signalThenJoin(
+    sendSignal: suspend () -> Unit,
+    meanwhile: () -> Unit,
+    join: suspend () -> Unit,
+) {
+    val signalSent = launch { sendSignal() }
+    meanwhile()
+    launch {
+        signalSent.join()
+        join()
     }
 }

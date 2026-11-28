@@ -9,10 +9,10 @@ import assertk.assertions.isFalse
 import assertk.assertions.isNull
 import assertk.assertions.isTrue
 import com.example.messenger.R
+import com.example.messenger.data.device.DeviceRegistry
 import com.example.messenger.data.presence.PresenceManager
 import com.example.messenger.data.remote.auth.FirebaseAuthService
 import com.example.messenger.data.remote.firebase.FirebaseMessagingManager
-import com.example.messenger.data.remote.firebase.FirestoreService
 import com.example.messenger.data.sync.SyncCoordinator
 import com.example.messenger.domain.model.AuthAccountException
 import com.example.messenger.domain.model.DomainUser
@@ -84,7 +84,7 @@ class AuthViewModelTest {
         firebaseAuthService = authService,
         presenceManager = presenceManager,
         firebaseMessagingManager = messagingManager,
-        firestoreService = mockk<FirestoreService>(),
+        deviceRegistry = mockk<DeviceRegistry>(relaxed = true),
         syncCoordinator = syncCoordinator,
         backfillRecentHistoryUseCase = BackfillRecentHistoryUseCase(
             FakeConversationRepository(),

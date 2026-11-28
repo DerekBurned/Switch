@@ -10,6 +10,7 @@ import com.example.messenger.domain.model.MessageStatus
 import com.example.messenger.domain.model.RemoteUserSnapshot
 import com.example.messenger.domain.model.User
 import com.example.messenger.domain.model.call.CallType
+import com.google.android.gms.tasks.Task
 import com.google.firebase.firestore.DocumentChange
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.MetadataChanges
@@ -108,28 +109,6 @@ class FirestoreService @Inject constructor(
         }
     }
 
-    suspend fun updateFcmToken(uid: String, token: String): Result<Unit> {
-        return try {
-            
-            val updates = mapOf("fcmToken" to token)
-            usersCollection.document(uid).update(updates).await()
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
-
-    suspend fun deleteFcmToken(uid: String): Result<Unit> {
-        return try {
-            usersCollection.document(uid)
-                .update("fcmToken", com.google.firebase.firestore.FieldValue.delete())
-                .await()
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Log.w("AUTHFLOW_FS", "deleteFcmToken failed", e)
-            Result.failure(e)
-        }
-    }
     suspend fun sendMessage(message: Message, confirmWithin: Duration? = null): Result<Unit> {
         return try {
             val dto = codec.encode(message).let {
@@ -453,16 +432,21 @@ class FirestoreService @Inject constructor(
         }
     }
 
-    suspend fun createConversation(conversation: Conversation): Result<String> {
+    suspend fun fetchConversation(conversationId: String): Result<Conversation?> {
         return try {
-            val seeded = conversation.copy(visibleTo = conversation.participantIds)
-            val docRef = conversationsCollection.add(seeded).await()
-            Result.success(docRef.id)
+            val doc = conversationsCollection.document(conversationId).get().await()
+            Result.success(doc.toObject(Conversation::class.java)?.copy(id = doc.id))
         } catch (e: Exception) {
-            Log.e("FirestoreService", "Error creating conversation", e)
+            Log.e("FirestoreService", "Error fetching conversation", e)
             Result.failure(e)
         }
     }
+
+    fun newConversationId(): String = conversationsCollection.document().id
+
+    fun createConversation(conversation: Conversation): Task<Void> =
+        conversationsCollection.document(conversation.id)
+            .set(conversation.copy(visibleTo = conversation.participantIds))
 
     suspend fun deleteConversation(conversationId: String): Result<Unit> {
         return try {

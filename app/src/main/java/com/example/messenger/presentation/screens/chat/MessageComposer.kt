@@ -8,6 +8,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -49,7 +50,12 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -63,6 +69,7 @@ import com.example.messenger.domain.featureflag.FeatureFlag
 import com.example.messenger.domain.model.Message
 import com.example.messenger.domain.model.voicemessage.Clip
 import com.example.messenger.domain.model.voicemessage.ClipKind
+import com.example.messenger.domain.richtext.MessageMarkup
 import com.example.messenger.presentation.components.chat.AttachmentBar
 import com.example.messenger.presentation.components.chat.CANCEL_THRESHOLD
 import com.example.messenger.presentation.components.chat.LOCK_THRESHOLD
@@ -78,9 +85,9 @@ import kotlinx.coroutines.delay
 
 @Composable
 internal fun MessageComposer(
-    messageText: String,
+    messageText: TextFieldValue,
     uiState: ChatUiState,
-    onMessageTextChange: (String) -> Unit,
+    onMessageTextChange: (TextFieldValue) -> Unit,
     onSendClick: () -> Unit,
     onAttachmentClick: () -> Unit,
     onClearAttachments: () -> Unit,
@@ -134,8 +141,8 @@ internal fun MessageComposer(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = when (replyingTo) {
-                        is Message.Text  -> replyingTo.text
-                        is Message.Media -> replyingTo.caption.ifBlank { "Media" }
+                        is Message.Text  -> MessageMarkup.strip(replyingTo.text)
+                        is Message.Media -> MessageMarkup.strip(replyingTo.caption).ifBlank { "Media" }
                         is Message.Call  -> "Call"
                         is Message.Clip  -> when (replyingTo.clip) {
                             is Clip.Voice -> stringResource(R.string.clip_voice_message)
@@ -157,6 +164,40 @@ internal fun MessageComposer(
                         contentDescription = "Cancel reply",
                         tint = tokens.textOnFieldMuted,
                         modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+
+        if (!messageText.selection.collapsed && featureEnabled(FeatureFlag.MESSAGE_RICH_TEXT)) {
+            val formatActions = listOf(
+                Triple("chat_format_bold", stringResource(R.string.chat_format_bold), "**"),
+                Triple("chat_format_italic", stringResource(R.string.chat_format_italic), "__"),
+                Triple("chat_format_strikethrough", stringResource(R.string.chat_format_strikethrough), "~~"),
+                Triple("chat_format_monospace", stringResource(R.string.chat_format_monospace), "`"),
+                Triple("chat_format_spoiler", stringResource(R.string.chat_format_spoiler), "||"),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("chat_format_bar")
+                    .background(tokens.fieldFill)
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                formatActions.forEach { (tag, label, marker) ->
+                    Text(
+                        text = label,
+                        color = tokens.accent,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .testTag(tag)
+                            .semantics { contentDescription = label }
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onMessageTextChange(wrapSelection(messageText, marker)) }
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
                     )
                 }
             }
@@ -230,11 +271,12 @@ internal fun MessageComposer(
                 Box(
                     modifier = Modifier
                         .weight(1f)
+                        .testTag("chat_input")
                         .clip(RoundedCornerShape(22.dp))
                         .background(tokens.fieldFill)
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                 ) {
-                    if (messageText.isEmpty()) {
+                    if (messageText.text.isEmpty()) {
                         Text(
                             text = "Message",
                             color = tokens.textOnFieldMuted,
@@ -253,7 +295,7 @@ internal fun MessageComposer(
 
             Spacer(modifier = Modifier.width(8.dp))
 
-            val hasContent = messageText.isNotBlank() || uiState.pendingAttachments.isNotEmpty()
+            val hasContent = messageText.text.isNotBlank() || uiState.pendingAttachments.isNotEmpty()
             val voiceEnabled = featureEnabled(FeatureFlag.VOICE_MESSAGES)
             val videoNotesEnabled = featureEnabled(FeatureFlag.VIDEO_NOTES)
             val clipMode = availableClipMode(uiState.clipMode, voiceEnabled, videoNotesEnabled)
@@ -292,6 +334,7 @@ internal fun MessageComposer(
             }
             Box(
                 modifier = Modifier
+                    .testTag("chat_send")
                     .size(46.dp)
                     .clip(CircleShape)
                     .background(if (recordingActive && !locked) tokens.danger else tokens.accent)
@@ -379,6 +422,18 @@ private fun DeletedPartnerNotice(modifier: Modifier = Modifier) {
 }
 
 private enum class ComposerAction { SEND, VOICE, VIDEO }
+
+internal fun wrapSelection(value: TextFieldValue, marker: String): TextFieldValue {
+    val selection = value.selection
+    if (selection.collapsed) return value
+    val start = selection.min
+    val end = selection.max
+    val text = value.text
+    return TextFieldValue(
+        text = text.substring(0, start) + marker + text.substring(start, end) + marker + text.substring(end),
+        selection = TextRange(start + marker.length, end + marker.length),
+    )
+}
 
 internal fun availableClipMode(preferred: ClipKind, voiceEnabled: Boolean, videoNotesEnabled: Boolean): ClipKind? =
     when {

@@ -14,6 +14,7 @@ import com.example.messenger.domain.model.Message
 import com.example.messenger.domain.model.MessageStatus
 import com.example.messenger.domain.model.call.CallType
 import com.example.messenger.domain.model.sync.SyncAction
+import com.example.messenger.domain.repository.IConversationRepository
 import com.example.messenger.domain.repository.IMessageRepository
 import io.objectbox.Box
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +30,7 @@ class MessageRepositoryImpl @Inject constructor(
     private val syncQueueBox: Box<ObxSyncQueueItem>,
     private val firestoreService: FirestoreService,
     private val authService: com.example.messenger.data.remote.auth.FirebaseAuthService,
+    private val conversationRepository: IConversationRepository,
 ) : IMessageRepository {
 
     override fun getMessagesStream(conversationId: String): Flow<List<Message>> {
@@ -52,11 +54,17 @@ class MessageRepositoryImpl @Inject constructor(
 
     override suspend fun sendMessage(message: Message): Result<Unit> {
         return try {
-            
             messageBox.put(message.toObx())
-            updateConversationPreview(message)
+            val conversationId = conversationRepository.startConversation(message.conversationId).getOrThrow()
+            val outgoing = if (conversationId == message.conversationId) {
+                message
+            } else {
+                messageBox.moveToConversation(message.id, conversationId)
+                message.withConversationId(conversationId)
+            }
+            updateConversationPreview(outgoing)
 
-            val result = firestoreService.sendMessage(message.withStatus(MessageStatus.SENT))
+            val result = firestoreService.sendMessage(outgoing.withStatus(MessageStatus.SENT))
             if (result.isFailure) {
                 updateMessage(message.id) { it.status = MessageStatus.FAILED.name }
                 enqueueRetry(message.id)

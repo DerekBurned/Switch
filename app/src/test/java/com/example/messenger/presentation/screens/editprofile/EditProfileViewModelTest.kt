@@ -8,9 +8,12 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isNull
 import com.example.messenger.R
 import com.example.messenger.data.remote.auth.FirebaseAuthService
+import com.example.messenger.domain.featureflag.FeatureFlag
 import com.example.messenger.domain.model.User
 import com.example.messenger.presentation.base.UiText
+import com.example.messenger.testutil.AndroidLogExtension
 import com.example.messenger.testutil.MainDispatcherExtension
+import com.example.messenger.testutil.fakes.FakeFeatureFlags
 import com.example.messenger.testutil.fakes.FakeUserRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -26,6 +29,11 @@ class EditProfileViewModelTest {
     @RegisterExtension
     val mainDispatcher = MainDispatcherExtension()
 
+    @JvmField
+    @RegisterExtension
+    val log = AndroidLogExtension()
+
+    private val featureFlags = FakeFeatureFlags()
     private val userRepository = FakeUserRepository()
     private val authService = mockk<FirebaseAuthService> {
         every { getCurrentUserId() } returns "me"
@@ -36,6 +44,7 @@ class EditProfileViewModelTest {
     private fun createViewModel(saved: Map<String, Any?> = emptyMap()) = EditProfileViewModel(
         userRepository = userRepository,
         firebaseAuthService = authService,
+        featureFlags = featureFlags,
         savedStateHandle = SavedStateHandle(saved),
     )
 
@@ -84,5 +93,20 @@ class EditProfileViewModelTest {
         assertThat(userRepository.lastProfileUpdate)
             .isEqualTo(mapOf<String, Any>("username" to "Bob", "usernameLower" to "bob"))
         coVerify { authService.updateProfile(displayName = "Bob", photoUrl = null) }
+    }
+
+    @Test
+    fun `save is refused while profile editing is switched off`() = runTest {
+        featureFlags.setOff(FeatureFlag.PROFILE_EDIT)
+        val viewModel = createViewModel()
+        viewModel.dispatch(EditProfileIntent.UsernameChange("Bob"))
+
+        viewModel.effect.test {
+            viewModel.dispatch(EditProfileIntent.Save)
+
+            expectNoEvents()
+        }
+        assertThat(userRepository.lastProfileUpdate).isNull()
+        coVerify(exactly = 0) { authService.updateProfile(any(), any()) }
     }
 }

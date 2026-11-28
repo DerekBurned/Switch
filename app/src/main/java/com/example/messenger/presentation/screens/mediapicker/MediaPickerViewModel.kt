@@ -7,6 +7,9 @@ import androidx.lifecycle.viewModelScope
 import com.example.messenger.data.media.GalleryFilter
 import com.example.messenger.data.media.GalleryItem
 import com.example.messenger.data.media.MediaStoreGallery
+import com.example.messenger.domain.featureflag.FeatureFlag
+import com.example.messenger.domain.featureflag.FeatureFlags
+import com.example.messenger.domain.featureflag.refuses
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +21,7 @@ import javax.inject.Inject
 @HiltViewModel
 class MediaPickerViewModel @Inject constructor(
     private val gallery: MediaStoreGallery,
+    private val featureFlags: FeatureFlags,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(MediaPickerUiState())
@@ -29,10 +33,12 @@ class MediaPickerViewModel @Inject constructor(
 
     fun onFilterChange(filter: GalleryFilter) {
         if (_uiState.value.activeFilter == filter) return
+        if (featureFlags.refuses(FeatureFlag.MEDIA_PICKER_FILTERS)) return
         load(filter)
     }
 
     fun addCaptured(uri: Uri, kind: String, durationMs: Long) {
+        if (featureFlags.refuses(FeatureFlag.MEDIA_CAMERA)) return
         val item = GalleryItem(
             id = -System.nanoTime(),
             uri = uri,

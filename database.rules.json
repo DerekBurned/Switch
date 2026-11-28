@@ -41,6 +41,16 @@
         }
       }
     },
+    "callChannels": {
+      "$channel": {
+        ".write": "auth != null && newData.child('callerId').val() === auth.uid && (!data.exists() || (data.child('callerId').val() === auth.uid && data.child('calleeId').val() === newData.child('calleeId').val()))",
+        ".validate": "$channel.matches(/^call-[0-9a-fA-F-]{36}$/) && newData.hasChildren(['callerId', 'calleeId', 'createdAt'])",
+        "callerId":  { ".validate": "newData.isString()" },
+        "calleeId":  { ".validate": "newData.isString()" },
+        "createdAt": { ".validate": "newData.val() === now" },
+        "$other":    { ".validate": false }
+      }
+    },
     "callAcks": {
       "$callerId": {
         ".read": "auth != null && auth.uid === $callerId",

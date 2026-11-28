@@ -23,6 +23,7 @@ import com.example.messenger.presentation.components.auth.OtpStep
 import com.example.messenger.presentation.components.auth.StepIndicator
 import com.example.messenger.presentation.components.call.CallAwareTopBar
 import com.example.messenger.presentation.components.common.NavHeaderPill
+import com.example.messenger.presentation.components.common.PillButton
 import com.example.messenger.presentation.theme.messengerTokens
 
 @Composable
@@ -58,7 +59,7 @@ fun ChangePhoneScreen(
                     -> "Set new number"
                 },
                 onBack = {
-                    if (state.step == ChangePhoneStep.CONFIRM_CURRENT) onBackClick()
+                    if (state.step == ChangePhoneStep.CONFIRM_CURRENT || state.profileSyncPending) onBackClick()
                     else viewModel.dispatch(ChangePhoneIntent.GoBack)
                 },
             )
@@ -72,7 +73,14 @@ fun ChangePhoneScreen(
             StepIndicator(step = state.step)
             Spacer(modifier = Modifier.height(20.dp))
 
-            when (state.step) {
+            if (state.profileSyncPending) {
+                PillButton(
+                    text = "Retry",
+                    onClick = { viewModel.dispatch(ChangePhoneIntent.RetryProfileUpdate) },
+                    enabled = !state.isLoading,
+                    loading = state.isLoading,
+                )
+            } else when (state.step) {
                 ChangePhoneStep.CONFIRM_CURRENT -> ConfirmCurrentStep(
                     currentPhone = state.currentPhone,
                     isLoading = state.isLoading,

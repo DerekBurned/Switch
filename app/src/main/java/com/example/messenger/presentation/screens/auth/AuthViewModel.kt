@@ -5,10 +5,10 @@ import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.example.messenger.R
+import com.example.messenger.data.device.DeviceRegistry
 import com.example.messenger.data.presence.PresenceManager
 import com.example.messenger.data.remote.auth.FirebaseAuthService
 import com.example.messenger.data.remote.firebase.FirebaseMessagingManager
-import com.example.messenger.data.remote.firebase.FirestoreService
 import com.example.messenger.data.sync.SyncCoordinator
 import com.example.messenger.domain.model.AuthAccountException
 import com.example.messenger.domain.model.SessionEndReason
@@ -42,7 +42,7 @@ class AuthViewModel @Inject constructor(
     private val firebaseAuthService: FirebaseAuthService,
     private val presenceManager: PresenceManager,
     private val firebaseMessagingManager: FirebaseMessagingManager,
-    private val firestoreService: FirestoreService,
+    private val deviceRegistry: DeviceRegistry,
     private val syncCoordinator: SyncCoordinator,
     private val backfillRecentHistoryUseCase: BackfillRecentHistoryUseCase,
     private val savedStateHandle: SavedStateHandle,
@@ -327,7 +327,7 @@ class AuthViewModel @Inject constructor(
         firebaseMessagingManager.getFcmToken()
             .onSuccess { token ->
                 Log.d(TAG, "syncFcmTokenForCurrentUser: got token, updating Firestore")
-                firestoreService.updateFcmToken(uid, token)
+                deviceRegistry.register(uid, token)
             }
             .onFailure { e ->
                 Log.w(TAG, "FCM token sync skipped: ${e.message}", e)

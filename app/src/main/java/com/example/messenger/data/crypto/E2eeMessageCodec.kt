@@ -47,7 +47,7 @@ class E2eeMessageCodec @Inject constructor(
         val partnerId = participantResolver.partnerOf(message.conversationId, myUid)
             ?: return plainOrFail(hasEncryptedMedia, plain)
         val peer = peerKeyRegistry.ensurePeerKey(partnerId) ?: return plainOrFail(hasEncryptedMedia, plain)
-        val identity = identityKeyStore.getOrCreate(myUid)
+        val identity = identityKeyStore.require(myUid)
         val payload = when (message) {
             is Message.Text -> MessagePayload(text = message.text, replyToText = message.replyToText)
             is Message.Media -> MessagePayload(
@@ -95,7 +95,7 @@ class E2eeMessageCodec @Inject constructor(
         if (dto.enc != 1) return dto.toDomain(hasPendingWrites)
         val payload = runCatching { decryptPayload(dto) }.getOrNull()
             ?: runCatching { retryWithFreshPeerKey(dto) }.getOrNull()
-            ?: return undecryptable(dto, hasPendingWrites)
+            ?: return undecryptable(dto, hasPendingWrites, placeholderFor(dto))
         val message = dto.copy(text = payload.text, replyToText = payload.replyToText)
             .toDomain(hasPendingWrites)
         val clipSecret = payload.clip
@@ -132,8 +132,7 @@ class E2eeMessageCodec @Inject constructor(
         val partnerId = if (iAmSender) dto.recipientId else dto.senderId
         val myEpoch = if (iAmSender) dto.senderEpoch else dto.recipientEpoch
         val partnerEpoch = if (iAmSender) dto.recipientEpoch else dto.senderEpoch
-        val identity = identityKeyStore.getOrCreate(myUid)
-        check(identity.epoch == myEpoch) { "local epoch ${identity.epoch}, message needs $myEpoch" }
+        val identity = identityKeyStore.keyFor(myUid, myEpoch) ?: error("no local key for epoch $myEpoch")
         val peer = peerKeyRegistry.cachedPeerKey(partnerId, partnerEpoch)
             ?: peerKeyRegistry.peerKeyForEpoch(partnerId, partnerEpoch)
             ?: error("no key for $partnerId epoch $partnerEpoch")
@@ -166,9 +165,20 @@ class E2eeMessageCodec @Inject constructor(
         return decryptPayload(dto)
     }
 
-    private fun undecryptable(dto: RemoteMessageDto, hasPendingWrites: Boolean): Message =
+    private fun placeholderFor(dto: RemoteMessageDto): String {
+        val myUid = authService.getCurrentUserId() ?: return UNDECRYPTABLE_TEXT
+        val myEpoch = if (dto.senderId == myUid) dto.senderEpoch else dto.recipientEpoch
+        val ring = runCatching { identityKeyStore.ring(myUid) }.getOrNull() ?: return UNDECRYPTABLE_TEXT
+        return when {
+            myEpoch > ring.newest.epoch -> BEHIND_TEXT
+            myEpoch >= 1 && ring.keyFor(myEpoch) == null -> LOCKED_TEXT
+            else -> UNDECRYPTABLE_TEXT
+        }
+    }
+
+    private fun undecryptable(dto: RemoteMessageDto, hasPendingWrites: Boolean, text: String): Message =
         dto.copy(
-            text = UNDECRYPTABLE_TEXT,
+            text = text,
             type = Message.TYPE_TEXT,
             mediaItems = emptyList(),
             clip = null,
@@ -179,6 +189,12 @@ class E2eeMessageCodec @Inject constructor(
 
     companion object {
         const val UNDECRYPTABLE_TEXT = "Message cannot be decrypted on this device"
+        const val LOCKED_TEXT = "Sent before your encryption key was reset"
+        const val BEHIND_TEXT = "Sent to a newer encryption key that this device doesn't have yet"
+
+        val PLACEHOLDERS = arrayOf(UNDECRYPTABLE_TEXT, LOCKED_TEXT, BEHIND_TEXT)
+
+        fun isPlaceholder(text: String): Boolean = text in PLACEHOLDERS
         private const val KEY_REFRESH_THROTTLE_MS = 5 * 60 * 1000L
     }
 }

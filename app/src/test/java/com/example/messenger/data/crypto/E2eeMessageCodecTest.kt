@@ -5,6 +5,7 @@ import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isNotEmpty
+import assertk.assertions.isNotNull
 import assertk.assertions.isTrue
 import com.example.messenger.data.crypto.model.IdentityKey
 import com.example.messenger.data.crypto.model.PeerKey
@@ -25,15 +26,21 @@ class E2eeMessageCodecTest {
     private val aliceIdentity = IdentityKey(aliceKeys.first, aliceKeys.second, 1)
     private val bobIdentity = IdentityKey(bobKeys.first, bobKeys.second, 1)
 
+    private fun storeFor(myUid: String, ring: IdentityKeyring) = mockk<IdentityKeyStore> {
+        every { require(myUid) } returns ring.newest
+        every { current(myUid) } returns ring.newest
+        every { ring(myUid) } returns ring
+        every { keyFor(myUid, any()) } answers { ring.keyFor(secondArg()) }
+    }
+
     private fun codecFor(
         myUid: String,
         myIdentity: IdentityKey,
         peerUid: String,
         peerIdentity: IdentityKey,
+        myOlderKeys: List<IdentityKey> = emptyList(),
     ): E2eeMessageCodec {
-        val identityStore = mockk<IdentityKeyStore> {
-            every { getOrCreate(myUid) } returns myIdentity
-        }
+        val identityStore = storeFor(myUid, IdentityKeyring(myOlderKeys + myIdentity))
         val peer = PeerKey(peerUid, peerIdentity.publicKey, peerIdentity.epoch, false)
         val registry = mockk<PeerKeyRegistry> {
             coEvery { ensurePeerKey(peerUid) } returns peer
@@ -108,9 +115,7 @@ class E2eeMessageCodecTest {
         val freshPeer = PeerKey("alice", aliceIdentity.publicKey, aliceIdentity.epoch, false)
         var bobViewOfAlice = stalePeer
 
-        val identityStore = mockk<IdentityKeyStore> {
-            every { getOrCreate("bob") } returns bobIdentity
-        }
+        val identityStore = storeFor("bob", IdentityKeyring.of(bobIdentity))
         val registry = mockk<PeerKeyRegistry> {
             every { cachedPeerKey("alice", aliceIdentity.epoch) } answers { bobViewOfAlice }
             coEvery { peerKeyForEpoch("alice", aliceIdentity.epoch) } answers { bobViewOfAlice }
@@ -141,7 +146,7 @@ class E2eeMessageCodecTest {
     @Test
     fun `missing peer key falls back to plaintext`() = runTest {
         val identityStore = mockk<IdentityKeyStore> {
-            every { getOrCreate("alice") } returns aliceIdentity
+            every { require("alice") } returns aliceIdentity
         }
         val registry = mockk<PeerKeyRegistry> {
             coEvery { ensurePeerKey("bob") } returns null
@@ -158,7 +163,7 @@ class E2eeMessageCodecTest {
     @Test
     fun `plaintext media with no peer key still falls back to plaintext`() = runTest {
         val identityStore = mockk<IdentityKeyStore> {
-            every { getOrCreate("alice") } returns aliceIdentity
+            every { require("alice") } returns aliceIdentity
         }
         val registry = mockk<PeerKeyRegistry> {
             coEvery { ensurePeerKey("bob") } returns null
@@ -179,7 +184,7 @@ class E2eeMessageCodecTest {
     @Test
     fun `already-encrypted media with no peer key fails instead of stranding plaintext`() = runTest {
         val identityStore = mockk<IdentityKeyStore> {
-            every { getOrCreate("alice") } returns aliceIdentity
+            every { require("alice") } returns aliceIdentity
         }
         val registry = mockk<PeerKeyRegistry> {
             coEvery { ensurePeerKey("bob") } returns null
@@ -195,5 +200,100 @@ class E2eeMessageCodecTest {
         )
         val result = runCatching { codec.encode(media) }
         assertThat(result.isFailure).isTrue()
+    }
+
+    @Test
+    fun `message sent to an earlier key of mine shows the locked text`() = runTest {
+        val aliceCodec = codecFor("alice", aliceIdentity, "bob", bobIdentity)
+        val dto = aliceCodec.encode(original)
+        val bobAfterReset = ConversationCrypto.generateKeyPair()
+            .let { (priv, pub) -> IdentityKey(priv, pub, bobIdentity.epoch + 1) }
+
+        val bobCodec = codecFor("bob", bobAfterReset, "alice", aliceIdentity)
+        val decoded = bobCodec.decode(dto) as Message.Text
+
+        assertThat(decoded.text).isEqualTo(E2eeMessageCodec.LOCKED_TEXT)
+    }
+
+    @Test
+    fun `message sent to an earlier key still in my keyring decodes`() = runTest {
+        val dto = codecFor("alice", aliceIdentity, "bob", bobIdentity).encode(original)
+        val bobNewer = ConversationCrypto.generateKeyPair()
+            .let { (priv, pub) -> IdentityKey(priv, pub, bobIdentity.epoch + 1) }
+
+        val bobCodec = codecFor("bob", bobNewer, "alice", aliceIdentity, myOlderKeys = listOf(bobIdentity))
+        val decoded = bobCodec.decode(dto) as Message.Text
+
+        assertThat(decoded.text).isEqualTo("secret text")
+    }
+
+    @Test
+    fun `my own message sent with an earlier key still decodes`() = runTest {
+        val dto = codecFor("alice", aliceIdentity, "bob", bobIdentity).encode(original)
+        val aliceNewer = ConversationCrypto.generateKeyPair()
+            .let { (priv, pub) -> IdentityKey(priv, pub, aliceIdentity.epoch + 1) }
+
+        val aliceLater = codecFor("alice", aliceNewer, "bob", bobIdentity, myOlderKeys = listOf(aliceIdentity))
+
+        assertThat((aliceLater.decode(dto) as Message.Text).text).isEqualTo("secret text")
+    }
+
+    @Test
+    fun `a message between keys of different epochs decodes with the key of my epoch`() = runTest {
+        val bobNewer = ConversationCrypto.generateKeyPair()
+            .let { (priv, pub) -> IdentityKey(priv, pub, bobIdentity.epoch + 1) }
+        val dto = codecFor("alice", aliceIdentity, "bob", bobNewer).encode(original)
+
+        val decoded = codecFor("bob", bobNewer, "alice", aliceIdentity).decode(dto) as Message.Text
+
+        assertThat(decoded.text).isEqualTo("secret text")
+    }
+
+    @Test
+    fun `an unreadable message with no epoch for me shows the generic text`() = runTest {
+        val dto = codecFor("alice", aliceIdentity, "bob", bobIdentity).encode(original).copy(recipientEpoch = 0)
+
+        val decoded = codecFor("bob", bobIdentity, "alice", aliceIdentity).decode(dto) as Message.Text
+
+        assertThat(decoded.text).isEqualTo(E2eeMessageCodec.UNDECRYPTABLE_TEXT)
+    }
+
+    @Test
+    fun `message sent to a newer key than this device has shows the behind text`() = runTest {
+        val bobNewer = ConversationCrypto.generateKeyPair()
+            .let { (priv, pub) -> IdentityKey(priv, pub, bobIdentity.epoch + 1) }
+        val dto = codecFor("alice", aliceIdentity, "bob", bobNewer).encode(original)
+
+        val bobBehind = codecFor("bob", bobIdentity, "alice", aliceIdentity)
+        val decoded = bobBehind.decode(dto) as Message.Text
+
+        assertThat(decoded.text).isEqualTo(E2eeMessageCodec.BEHIND_TEXT)
+    }
+
+    @Test
+    fun `without a local key encode fails instead of sending plaintext`() = runTest {
+        val identityStore = mockk<IdentityKeyStore> {
+            every { require("alice") } throws IdentityUnavailableException("alice")
+        }
+        val peer = PeerKey("bob", bobIdentity.publicKey, bobIdentity.epoch, false)
+        val registry = mockk<PeerKeyRegistry> {
+            coEvery { ensurePeerKey("bob") } returns peer
+        }
+        val auth = mockk<FirebaseAuthService> {
+            every { getCurrentUserId() } returns "alice"
+        }
+        val codec = E2eeMessageCodec(identityStore, registry, auth, { _, _ -> "bob" })
+
+        val result = runCatching { codec.encode(original) }
+
+        assertThat(result.exceptionOrNull()).isNotNull().isInstanceOf(IdentityUnavailableException::class)
+    }
+
+    @Test
+    fun `placeholder check covers every placeholder text`() {
+        assertThat(E2eeMessageCodec.isPlaceholder(E2eeMessageCodec.UNDECRYPTABLE_TEXT)).isTrue()
+        assertThat(E2eeMessageCodec.isPlaceholder(E2eeMessageCodec.LOCKED_TEXT)).isTrue()
+        assertThat(E2eeMessageCodec.isPlaceholder(E2eeMessageCodec.BEHIND_TEXT)).isTrue()
+        assertThat(E2eeMessageCodec.isPlaceholder("hello")).isEqualTo(false)
     }
 }

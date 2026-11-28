@@ -3,6 +3,9 @@ package com.example.messenger.presentation.screens.editcontactdata
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.example.messenger.R
+import com.example.messenger.domain.featureflag.FeatureFlag
+import com.example.messenger.domain.featureflag.FeatureFlags
+import com.example.messenger.domain.featureflag.refuses
 import com.example.messenger.domain.repository.IUserRepository
 import com.example.messenger.domain.usecase.user.GetUserByIdUseCase
 import com.example.messenger.presentation.base.UiText
@@ -19,6 +22,7 @@ import javax.inject.Inject
 class EditContactDataViewModel @Inject constructor(
     private val getUserByIdUseCase: GetUserByIdUseCase,
     private val userRepository: IUserRepository,
+    private val featureFlags: FeatureFlags,
     savedStateHandle: SavedStateHandle,
 ) : StateViewModel<EditContactDataUiState, EditContactDataEffect>(
     initialState = EditContactDataUiState(),
@@ -49,6 +53,7 @@ class EditContactDataViewModel @Inject constructor(
     fun dismissDeleteConfirm() = setState { copy(showDeleteConfirm = false) }
 
     fun save() {
+        if (featureFlags.refuses(FeatureFlag.PARTNER_PROFILE_EDIT_CONTACT)) return
         val state = currentState
         if (state.contactId.isBlank()) {
             setState { copy(error = UiText.StringResource(R.string.edit_contact_error_missing_id)) }
@@ -80,6 +85,7 @@ class EditContactDataViewModel @Inject constructor(
     }
 
     fun delete() {
+        if (featureFlags.refuses(FeatureFlag.PARTNER_PROFILE_EDIT_CONTACT)) return
         setState { copy(showDeleteConfirm = false) }
         emitEffect(EditContactDataEffect.Deleted)
     }

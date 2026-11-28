@@ -18,6 +18,7 @@ import com.example.messenger.domain.model.Message
 import com.example.messenger.domain.model.MessageStatus
 import com.example.messenger.domain.model.voicemessage.Clip
 import com.example.messenger.domain.repository.IClipRepository
+import com.example.messenger.domain.repository.IConversationRepository
 import io.objectbox.Box
 import io.objectbox.query.QueryBuilder.StringOrder
 import kotlinx.coroutines.CancellationException
@@ -54,6 +55,7 @@ class ClipRepositoryImpl @Inject constructor(
     private val mediaCache: MediaCache,
     private val authService: FirebaseAuthService,
     private val codec: E2eeMessageCodec,
+    private val conversationRepository: IConversationRepository,
 ) : IClipRepository {
 
     private val scope = CoroutineScope(
@@ -106,7 +108,8 @@ class ClipRepositoryImpl @Inject constructor(
                 replyToSenderId = replyTo?.senderId,
             )
             messageBox.put(message.toObx())
-            updateConversationPreview(message)
+            val target = startFor(messageId, conversationId, awaitServer = false) ?: conversationId
+            updateConversationPreview(message.copy(conversationId = target))
             launchSend(messageId)
         }
     }
@@ -256,8 +259,16 @@ class ClipRepositoryImpl @Inject constructor(
             markFailed(messageId)
             return
         }
-        val encryptActive = codec.isEncryptable(message.conversationId)
-        val path = storagePath(message.conversationId, messageId, message.clip)
+        val conversationId = withTimeoutOrNull(CLIP_WRITE_TIMEOUT) {
+            startFor(messageId, message.conversationId, awaitServer = true)
+        }
+        if (conversationId == null) {
+            Log.w(TAG, "conversation ${message.conversationId} not created for $messageId")
+            markFailed(messageId)
+            return
+        }
+        val encryptActive = codec.isEncryptable(conversationId)
+        val path = storagePath(conversationId, messageId, message.clip)
         val uploaded = withTimeoutOrNull(clipUploadTimeout(file.length())) {
             fileTransfer.upload(messageId, file, path, encryptActive).getOrNull()
         }
@@ -291,6 +302,15 @@ class ClipRepositoryImpl @Inject constructor(
             }
         }
         mediaCache.move(file, mediaCache.clipFileFor(messageId, message.clip.fileExtension))
+    }
+
+    private suspend fun startFor(messageId: String, conversationId: String, awaitServer: Boolean): String? {
+        val started = conversationRepository.startConversation(conversationId, awaitServer).getOrElse {
+            Log.w(TAG, "conversation $conversationId not started for $messageId", it)
+            return null
+        }
+        if (started != conversationId) messageBox.moveToConversation(messageId, started)
+        return started
     }
 
     private fun recoverAfterRestart() {

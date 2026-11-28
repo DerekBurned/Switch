@@ -144,13 +144,112 @@ service cloud.firestore {
 
       allow create: if isOwner(userId)
           && isValidString(request.resource.data.pub, 100)
-          && request.resource.data.epoch is int;
+          && request.resource.data.epoch is int
+          && string(request.resource.data.epoch) == epochId;
 
       allow update: if isOwner(userId)
           && request.resource.data.pub == resource.data.pub
           && request.resource.data.epoch == resource.data.epoch;
 
       allow delete: if false;
+    }
+
+    function optionalString(data, field, maxLen) {
+      return !(field in data) || isValidString(data[field], maxLen);
+    }
+
+    function optionalInt(data, field) {
+      return !(field in data) || data[field] is int;
+    }
+
+    function isValidDevice(data) {
+      return data.keys().hasOnly(
+               ['name', 'platform', 'appVersion', 'createdAt', 'lastSeenAt', 'fcmToken', 'signedOutAt',
+                'devicePub', 'status', 'cert', 'certEpoch', 'revokeProof', 'revokeEpoch', 'revokedAt'])
+             && optionalString(data, 'name', 100)
+             && optionalString(data, 'platform', 20)
+             && optionalString(data, 'appVersion', 40)
+             && optionalString(data, 'fcmToken', 4096)
+             && optionalInt(data, 'createdAt')
+             && optionalInt(data, 'lastSeenAt')
+             && optionalInt(data, 'signedOutAt')
+             && optionalString(data, 'devicePub', 64)
+             && optionalString(data, 'cert', 64)
+             && optionalInt(data, 'certEpoch')
+             && optionalString(data, 'revokeProof', 64)
+             && optionalInt(data, 'revokeEpoch')
+             && optionalInt(data, 'revokedAt')
+             && ('cert' in data) == ('certEpoch' in data)
+             && (!('cert' in data) || (data.get('status', '') == 'active' && 'devicePub' in data))
+             && (!('status' in data) || data.status in ['pending', 'active', 'revoked'])
+             && isValidRevocation(data);
+    }
+
+    function isValidRevocation(data) {
+      return ('revokeProof' in data) == isRevoked(data)
+             && ('revokeEpoch' in data) == isRevoked(data)
+             && (!isRevoked(data) || !('fcmToken' in data));
+    }
+
+    function isRevoked(data) {
+      return data.get('status', '') == 'revoked';
+    }
+
+    function keepsDeviceKey() {
+      return !('devicePub' in resource.data)
+             || request.resource.data.get('devicePub', null) == resource.data.devicePub;
+    }
+
+    function onlyClearsToken() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fcmToken', 'signedOutAt'])
+             && !('fcmToken' in request.resource.data);
+    }
+
+    function isValidWrap(data, epochId) {
+      return data.keys().hasOnly(['epoch', 'v', 'eph', 'nonce', 'ct', 'createdAt', 'authEpoch'])
+             && data.epoch is int
+             && string(data.epoch) == epochId
+             && data.v is int
+             && isValidString(data.eph, 64)
+             && isValidString(data.nonce, 32)
+             && isValidString(data.ct, 700000)
+             && optionalInt(data, 'createdAt')
+             && (!('authEpoch' in data) || (data.authEpoch is int && data.authEpoch == data.epoch - 1));
+    }
+
+    match /users/{userId}/devices/{deviceId} {
+      allow read: if isOwner(userId);
+
+      allow delete: if isOwner(userId) && !isRevoked(resource.data);
+
+      allow create: if isOwner(userId)
+          && deviceId.size() <= 64
+          && isValidDevice(request.resource.data)
+          && request.resource.data.get('status', 'pending') == 'pending';
+
+      allow update: if isOwner(userId)
+          && isValidDevice(request.resource.data)
+          && keepsDeviceKey()
+          && (!isRevoked(resource.data) || onlyClearsToken());
+
+      match /wraps/{epochId} {
+        allow read, delete: if isOwner(userId);
+
+        allow create, update: if isOwner(userId)
+            && isValidWrap(request.resource.data, epochId);
+      }
+    }
+
+    match /users/{userId}/recovery/{docId} {
+      allow read, delete: if isOwner(userId);
+
+      allow create, update: if isOwner(userId)
+          && docId == 'identity'
+          && request.resource.data.version is int
+          && request.resource.data.epoch is int
+          && request.resource.data.wraps is list
+          && request.resource.data.wraps.size() > 0
+          && request.resource.data.wraps.size() <= 4;
     }
 
     // ── /conversations/{conversationId} ───────────────────────────

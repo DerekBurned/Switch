@@ -154,6 +154,7 @@ Thumbs.db
 atlassian-ide-plugin.xml
 google-services.json
 app/google-services.json
+!app/src/e2e/google-services.json
 .idea/mongoSettings.xml
 
 com_crashlytics_export_strings.xml
@@ -165,6 +166,8 @@ fabric.properties
 /ruvector.db
 /graphify-out/
 app/objectbox-models/*.bak
+app/objectbox-jni-*
+app/libobjectbox-jni-*
 /.figma_tmp/
 /app/release/
 .kotlin/

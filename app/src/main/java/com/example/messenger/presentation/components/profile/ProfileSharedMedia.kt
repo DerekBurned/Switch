@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.messenger.R
 import com.example.messenger.data.media.ClipPlaybackState
+import com.example.messenger.domain.featureflag.FeatureFlag
 import com.example.messenger.domain.model.MediaItem
 import com.example.messenger.domain.model.MediaTransfer
 import com.example.messenger.domain.model.Message
@@ -49,6 +50,7 @@ import com.example.messenger.domain.model.MessageStatus
 import com.example.messenger.domain.model.voicemessage.Clip
 import com.example.messenger.presentation.components.chat.VoiceWaveform
 import com.example.messenger.presentation.components.media.MediaCell
+import com.example.messenger.presentation.featureflag.featureEnabled
 import com.example.messenger.presentation.screens.chatuserprofile.ChatUserProfileUiState
 import com.example.messenger.presentation.screens.chatuserprofile.MediaTab
 import com.example.messenger.presentation.screens.chatuserprofile.SharedMediaEntry
@@ -158,13 +160,14 @@ private fun SharedVoiceRow(
         derivedStateOf { playback.value.let { it.messageId == message.id && it.isLoading } }
     }
     val failed by remember(message.id) { derivedStateOf { playback.value.failedMessageId == message.id } }
+    val playbackEnabled = featureEnabled(FeatureFlag.CLIP_PLAYBACK)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(tokens.cardFill)
-            .clickable(enabled = !isLoading, onClick = onToggle)
+            .clickable(enabled = !isLoading && (isPlaying || playbackEnabled), onClick = onToggle)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -48,6 +48,8 @@ datastore = "1.1.7"
 
 # E2EE crypto primitives
 tink = "1.19.0"
+blockstore = "16.4.0"
+zxing = "3.5.3"
 libphonenumber = "9.0.38"
 
 # Testing
@@ -57,8 +59,12 @@ turbine = "1.2.0"
 mockk = "1.13.13"
 robolectric = "4.14.1"
 androidxTestCore = "1.6.1"
+androidxTestRules = "1.6.1"
+uiautomator = "2.3.0"
 
 [libraries]
+androidx-test-rules = { group = "androidx.test", name = "rules", version.ref = "androidxTestRules" }
+androidx-test-uiautomator = { group = "androidx.test.uiautomator", name = "uiautomator", version.ref = "uiautomator" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }
@@ -120,6 +126,8 @@ google-gson = { group = "com.google.code.gson", name = "gson", version = "2.14.0
 
 # Tink (X25519 + HKDF for E2EE conversation keys)
 tink-android = { group = "com.google.crypto.tink", name = "tink-android", version.ref = "tink" }
+play-services-auth-blockstore = { group = "com.google.android.gms", name = "play-services-auth-blockstore", version.ref = "blockstore" }
+zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 libphonenumber = { group = "com.googlecode.libphonenumber", name = "libphonenumber", version.ref = "libphonenumber" }
 androidx-compose-foundation = { group = "androidx.compose.foundation", name = "foundation" }
 androidx-compose-runtime-saveable = { group = "androidx.compose.runtime", name = "runtime-saveable" }

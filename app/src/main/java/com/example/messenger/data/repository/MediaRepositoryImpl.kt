@@ -23,6 +23,7 @@ import com.example.messenger.domain.model.Message
 import com.example.messenger.domain.model.MessageStatus
 import com.example.messenger.domain.model.sync.SyncAction
 import com.example.messenger.domain.model.sync.SyncEntityType
+import com.example.messenger.domain.repository.IConversationRepository
 import com.example.messenger.domain.repository.IMediaRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.objectbox.Box
@@ -52,6 +53,7 @@ class MediaRepositoryImpl @Inject constructor(
     private val mediaMetadata: MediaMetadata,
     private val authService: FirebaseAuthService,
     private val codec: E2eeMessageCodec,
+    private val conversationRepository: IConversationRepository,
 ) : IMediaRepository {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -64,7 +66,8 @@ class MediaRepositoryImpl @Inject constructor(
             val message = buildLocalMessage(conversationId, uris.take(MAX_GROUP), caption)
             if (message.items.isEmpty()) return@launch
             messageBox.put(message.toObx())
-            updateConversationPreview(message)
+            val target = startFor(message.id, conversationId, awaitServer = false) ?: conversationId
+            updateConversationPreview(message.copy(conversationId = target))
             uploadAndSend(message.id)
         }
     }
@@ -145,9 +148,27 @@ class MediaRepositoryImpl @Inject constructor(
         )
     }
 
+    private suspend fun startFor(messageId: String, conversationId: String, awaitServer: Boolean): String? {
+        val started = conversationRepository.startConversation(conversationId, awaitServer).getOrElse {
+            Log.w(TAG, "conversation $conversationId not started for $messageId", it)
+            return null
+        }
+        if (started != conversationId) messageBox.moveToConversation(messageId, started)
+        return started
+    }
+
     private suspend fun uploadAndSend(messageId: String) {
-        val original = loadMessage(messageId) as? Message.Media ?: return
-        Log.d(TAG, "uploadAndSend start: msg=$messageId items=${original.items.size}")
+        val stored = loadMessage(messageId) as? Message.Media ?: return
+        Log.d(TAG, "uploadAndSend start: msg=$messageId items=${stored.items.size}")
+        val conversationId = withTimeoutOrNull(SEND_TIMEOUT_MS) {
+            startFor(messageId, stored.conversationId, awaitServer = true)
+        }
+        if (conversationId == null) {
+            Log.w(TAG, "uploadAndSend: conversation ${stored.conversationId} not created")
+            markFailed(messageId)
+            return
+        }
+        val original = stored.copy(conversationId = conversationId)
 
         val encryptActive = codec.isEncryptable(original.conversationId)
 

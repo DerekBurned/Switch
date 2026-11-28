@@ -4,6 +4,8 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import com.example.messenger.BuildConfig
 import com.example.messenger.R
+import com.example.messenger.data.device.DeviceRegistry
+import com.example.messenger.data.device.LocalDevice
 import com.example.messenger.data.remote.call.ActiveCallHolder
 import com.example.messenger.data.remote.call.CallForegroundService
 import com.example.messenger.data.remote.call.IncomingCallGate
@@ -12,6 +14,7 @@ import com.example.messenger.data.remote.call.telecom.TelecomCallMeta
 import com.example.messenger.domain.featureflag.FeatureFlags
 import com.example.messenger.presentation.notification.ChatNotifier
 import com.example.messenger.presentation.notification.CurrentConversationHolder
+import com.example.messenger.presentation.notification.DeviceLinkedNotifier
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import dagger.hilt.EntryPoint
@@ -30,6 +33,8 @@ interface FcmEntryPoint {
     fun telecomCallManager(): TelecomCallManager
     fun messageRepository(): com.example.messenger.domain.repository.IMessageRepository
     fun e2eeCodec(): com.example.messenger.data.crypto.E2eeMessageCodec
+    fun deviceRegistry(): DeviceRegistry
+    fun localDevice(): LocalDevice
     fun incomingCallGate(): IncomingCallGate
     fun featureFlags(): FeatureFlags
 }
@@ -45,12 +50,12 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
         }
         val currentUid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
             ?: return
-        val firestoreService = EntryPointAccessors.fromApplication(
+        val deviceRegistry = EntryPointAccessors.fromApplication(
             applicationContext,
             FcmEntryPoint::class.java,
-        ).firestoreService()
+        ).deviceRegistry()
         CoroutineScope(Dispatchers.IO).launch {
-            firestoreService.updateFcmToken(currentUid, token)
+            deviceRegistry.register(currentUid, token)
                 .onFailure { Log.w(TAG, "onNewToken: token sync failed", it) }
         }
     }
@@ -69,6 +74,7 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
         when (data["type"]) {
             TYPE_MESSAGE -> handleMessagePayload(data)
             TYPE_CALL -> handleCallPayload(data)
+            TYPE_DEVICE_LINKED -> handleDeviceLinkedPayload(data)
             else -> {
                 Log.w(TAG, "onMessageReceived: unknown type, notification=${remoteMessage.notification != null}")
                 remoteMessage.notification?.let { ChatNotifier.notifyFallback(this, it.title, it.body) }
@@ -115,7 +121,7 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
             val body = when {
                 clipLabel != null -> clipLabel
                 message is com.example.messenger.domain.model.Message.Text &&
-                    message.text != com.example.messenger.data.crypto.E2eeMessageCodec.UNDECRYPTABLE_TEXT ->
+                    !com.example.messenger.data.crypto.E2eeMessageCodec.isPlaceholder(message.text) ->
                     message.text
                 message is com.example.messenger.domain.model.Message.Media ->
                     message.caption.ifBlank { "Media" }
@@ -132,6 +138,18 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
                 senderAvatar = senderAvatar,
             )
         }
+    }
+
+    private fun handleDeviceLinkedPayload(data: Map<String, String>) {
+        val ownDeviceId = EntryPointAccessors.fromApplication(applicationContext, FcmEntryPoint::class.java)
+            .localDevice()
+            .id
+        val deviceName = DeviceLinkedNotifier.deviceNameFrom(
+            data = data,
+            ownDeviceId = ownDeviceId,
+            fallback = getString(R.string.link_notification_unknown_device),
+        ) ?: return
+        DeviceLinkedNotifier.notify(this, deviceName)
     }
 
     private fun handleCallPayload(data: Map<String, String>) {
@@ -181,5 +199,6 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
     companion object {
         private const val TYPE_MESSAGE = "message"
         private const val TYPE_CALL = "call"
+        private const val TYPE_DEVICE_LINKED = "device_linked"
     }
 }

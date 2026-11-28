@@ -13,5 +13,6 @@ sealed interface ChangePhoneIntent : UiIntent {
     data object VerifyCurrentOtp : ChangePhoneIntent
     data class SendCodeToNewPhone(val activity: Activity) : ChangePhoneIntent
     data object VerifyNewOtp : ChangePhoneIntent
+    data object RetryProfileUpdate : ChangePhoneIntent
     data object GoBack : ChangePhoneIntent
 }

@@ -18,12 +18,12 @@ import com.example.messenger.domain.usecase.auth.LogoutUseCase
 import com.example.messenger.domain.usecase.auth.ObserveAuthStateUseCase
 import com.example.messenger.domain.usecase.auth.ObserveSessionStateUseCase
 import com.example.messenger.domain.usecase.conversation.ClearConversationForMeUseCase
-import com.example.messenger.domain.usecase.conversation.CreateConversationUseCase
 import com.example.messenger.domain.usecase.conversation.DeleteConversationForEveryoneUseCase
 import com.example.messenger.domain.usecase.conversation.DeleteConversationUseCase
 import com.example.messenger.domain.usecase.conversation.GetConversationsUseCase
 import com.example.messenger.domain.usecase.conversation.MarkConversationAsReadUseCase
 import com.example.messenger.domain.usecase.conversation.MarkConversationAsUnreadUseCase
+import com.example.messenger.domain.usecase.conversation.OpenConversationUseCase
 import com.example.messenger.domain.usecase.conversation.SyncConversationsUseCase
 import com.example.messenger.domain.usecase.message.DeleteMessageUseCase
 import com.example.messenger.domain.usecase.message.GetMessagesUseCase
@@ -157,12 +157,12 @@ object UseCaseModule {
     }
 
     @Provides
-    fun provideCreateConversationUseCase(
+    fun provideOpenConversationUseCase(
         conversationRepository: IConversationRepository,
-        
+
         getCurrentUserUseCase: GetCurrentUserUseCase
-    ): CreateConversationUseCase {
-        return CreateConversationUseCase(conversationRepository, getCurrentUserUseCase)
+    ): OpenConversationUseCase {
+        return OpenConversationUseCase(conversationRepository, getCurrentUserUseCase)
     }
 
     @Provides

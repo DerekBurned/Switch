@@ -246,25 +246,29 @@ Unit tests run on the JVM with JUnit 5:
 ./gradlew testDebugUnitTest
 ```
 
-Instrumented and Compose UI tests need a connected device or emulator. Build both APKs, install them, and run the tests with `adb`:
+Instrumented and Compose UI tests need a connected device or emulator. They install as a separate `com.example.messenger.e2e` app, so they never touch a regular install. Build both APKs, install them, and run the tests with `adb`:
 
 ```bash
-./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+./gradlew :app:assembleE2e :app:assembleE2eAndroidTest
 ```
 
 ```bash
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/e2e/app-e2e.apk
 ```
 
 ```bash
-adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb install -r app/build/outputs/apk/androidTest/e2e/app-e2e-androidTest.apk
 ```
 
 ```bash
-adb shell am instrument -w -r com.example.messenger.test/androidx.test.runner.AndroidJUnitRunner
+adb shell am instrument -w -r -e notPackage com.example.messenger.e2e com.example.messenger.e2e.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-> Warning: don't use `./gradlew connectedDebugAndroidTest` on a device you use for real chats. It uninstalls the app when the tests finish, which deletes the end-to-end encryption keys stored on the device, so old messages can no longer be decrypted there.
+End-to-end tests drive the real app on a connected device against the local Firebase Emulator Suite, which needs the Firebase CLI:
+
+```bash
+bash e2e/run.sh all
+```
 
 Coverage focuses on the places where bugs are expensive: the crypto layer, DTO and entity mappers, message status transitions, conversation reconciliation, use cases, ViewModel state machines, and the decisions behind the voice pipeline (playback toggles, audio focus, upload timeouts, recovery after process death, drafts). Instrumented Compose tests render each leaf component, voice UI included, in both themes and assert WCAG contrast ratios against what is actually behind the text.
 

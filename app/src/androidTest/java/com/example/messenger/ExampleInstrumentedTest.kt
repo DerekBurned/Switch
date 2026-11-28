@@ -13,6 +13,6 @@ class ExampleInstrumentedTest {
     fun useAppContext() {
         
         val appContext = InstrumentationRegistry.getInstrumentation().targetContext
-        assertEquals("com.example.messenger", appContext.packageName)
+        assertEquals("com.example.messenger.e2e", appContext.packageName)
     }
 }

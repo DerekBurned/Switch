@@ -1,5 +1,7 @@
 package com.example.messenger.presentation.screens.chat
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.click
@@ -18,6 +20,7 @@ import com.example.messenger.domain.model.voicemessage.Clip
 import com.example.messenger.presentation.components.chat.LongPressMessage
 import com.example.messenger.presentation.components.chat.MessageContextMenuHost
 import com.example.messenger.presentation.components.chat.SwipeToReply
+import com.example.messenger.presentation.components.chat.model.MessageAction
 import com.example.messenger.presentation.components.chat.model.MessageContextMenuState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -163,7 +166,7 @@ class VideoNoteBubbleGestureTest {
                     LongPressMessage(
                         isMe = false,
                         messageKey = MESSAGE_ID,
-                        actions = emptyList(),
+                        actions = listOf(MessageAction("Reply", Icons.AutoMirrored.Filled.Reply, onClick = {})),
                         state = menu,
                         preview = {},
                     ) {

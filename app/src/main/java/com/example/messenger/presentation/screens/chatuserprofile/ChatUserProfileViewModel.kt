@@ -6,6 +6,9 @@ import androidx.lifecycle.viewModelScope
 import com.example.messenger.data.media.ClipPlaybackController
 import com.example.messenger.data.media.ClipPlaybackState
 import com.example.messenger.data.media.ClipQueueItem
+import com.example.messenger.domain.featureflag.FeatureFlag
+import com.example.messenger.domain.featureflag.FeatureFlags
+import com.example.messenger.domain.featureflag.refuses
 import com.example.messenger.domain.model.MediaItem
 import com.example.messenger.domain.model.Message
 import com.example.messenger.domain.repository.IClipRepository
@@ -40,6 +43,7 @@ class ChatUserProfileViewModel @Inject constructor(
     private val mediaRepository: IMediaRepository,
     private val clipRepository: IClipRepository,
     private val playbackController: ClipPlaybackController,
+    private val featureFlags: FeatureFlags,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(ChatUserProfileUiState())
@@ -69,7 +73,9 @@ class ChatUserProfileViewModel @Inject constructor(
             _uiState.update { it.copy(partnerId = userId) }
             load(userId)
             loadPhotos(userId)
-            loadSharedMedia(userId, navConversationId)
+            if (!featureFlags.refuses(FeatureFlag.PARTNER_PROFILE_SHARED_MEDIA)) {
+                loadSharedMedia(userId, navConversationId)
+            }
         }
     }
 
@@ -139,6 +145,7 @@ class ChatUserProfileViewModel @Inject constructor(
     fun onMediaTabChange(tab: MediaTab) = _uiState.update { it.copy(mediaTab = tab) }
 
     fun loadMoreMedia() {
+        if (featureFlags.refuses(FeatureFlag.PARTNER_PROFILE_SHARED_MEDIA)) return
         val conversation = conversationId ?: return
         if (pageJob?.isActive == true || _uiState.value.mediaEndReached) return
         _uiState.update { it.copy(mediaLoading = true) }
@@ -165,15 +172,26 @@ class ChatUserProfileViewModel @Inject constructor(
         val conversation = conversationId ?: return
         val voice = _uiState.value.sharedMedia.voice
         val message = voice.firstOrNull { it.id == messageId } ?: return
+        val pausing = playbackController.state.value.let { it.messageId == messageId && it.isPlaying }
+        if (!pausing && featureFlags.refuses(FeatureFlag.CLIP_PLAYBACK)) return
         voice.forEach(clipRepository::registerRemoteClip)
         playbackController.toggle(ClipQueueItem(message.id, conversation, message.clip.durationMs))
     }
 
-    fun downloadMedia(item: MediaItem) = mediaRepository.downloadMedia(item)
+    fun downloadMedia(item: MediaItem) {
+        if (featureFlags.refuses(FeatureFlag.MEDIA_DOWNLOAD)) return
+        mediaRepository.downloadMedia(item)
+    }
 
-    fun cancelDownload(itemId: String) = mediaRepository.cancelDownload(itemId)
+    fun cancelDownload(itemId: String) {
+        if (featureFlags.refuses(FeatureFlag.MEDIA_CANCEL_TRANSFER)) return
+        mediaRepository.cancelDownload(itemId)
+    }
 
-    fun cancelUpload(messageId: String, itemId: String) = mediaRepository.cancelUpload(messageId, itemId)
+    fun cancelUpload(messageId: String, itemId: String) {
+        if (featureFlags.refuses(FeatureFlag.MEDIA_CANCEL_TRANSFER)) return
+        mediaRepository.cancelUpload(messageId, itemId)
+    }
 
     companion object {
         const val MEDIA_PAGE_SIZE = 60L

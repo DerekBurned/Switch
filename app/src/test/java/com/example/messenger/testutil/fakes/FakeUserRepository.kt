@@ -4,6 +4,7 @@ import android.net.Uri
 import com.example.messenger.domain.model.RemoteUserSnapshot
 import com.example.messenger.domain.model.User
 import com.example.messenger.domain.repository.IUserRepository
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -18,6 +19,7 @@ class FakeUserRepository : IUserRepository {
 
     val updatedContactNames = mutableListOf<Pair<String, String>>()
     var lastProfileUpdate: Map<String, Any>? = null
+    var profileUpdateGate: CompletableDeferred<Unit>? = null
     var uploadedAvatarUrl: String = "https://avatar/uploaded"
 
     var failWith: Throwable? = null
@@ -34,7 +36,12 @@ class FakeUserRepository : IUserRepository {
 
     override suspend fun searchUsers(query: String): Result<List<User>> = result(searchResults)
 
-    override suspend fun uploadAvatar(imageUri: Uri): Result<String> = result(uploadedAvatarUrl)
+    val uploadedAvatars = mutableListOf<Uri>()
+
+    override suspend fun uploadAvatar(imageUri: Uri): Result<String> {
+        uploadedAvatars += imageUri
+        return result(uploadedAvatarUrl)
+    }
 
     override suspend fun getProfilePhotos(userId: String): Result<List<String>> = result(profilePhotos)
 
@@ -49,6 +56,7 @@ class FakeUserRepository : IUserRepository {
     override suspend fun updateLastSeen(): Result<Unit> = result(Unit)
 
     override suspend fun updateUserProfile(updates: Map<String, Any>): Result<Unit> {
+        profileUpdateGate?.await()
         lastProfileUpdate = updates
         return result(Unit)
     }

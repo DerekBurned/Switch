@@ -47,6 +47,7 @@ internal fun SavedWallpaperTile(
     onRename: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    editable: Boolean = true,
 ) {
     val tokens = messengerTokens
     val context = LocalContext.current
@@ -66,7 +67,11 @@ internal fun SavedWallpaperTile(
                 )
                 .combinedClickable(
                     onClick = onApply,
-                    onLongClick = { menuOpen = true },
+                    onLongClick = if (editable) {
+                        { menuOpen = true }
+                    } else {
+                        null
+                    },
                 ),
         ) {
             AsyncImage(
@@ -93,15 +98,17 @@ internal fun SavedWallpaperTile(
                     )
                 }
             }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                DropdownMenuItem(
-                    text = { Text("Rename") },
-                    onClick = { menuOpen = false; onRename() },
-                )
-                DropdownMenuItem(
-                    text = { Text("Delete") },
-                    onClick = { menuOpen = false; onDelete() },
-                )
+            if (editable) {
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Rename") },
+                        onClick = { menuOpen = false; onRename() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete") },
+                        onClick = { menuOpen = false; onDelete() },
+                    )
+                }
             }
         }
         Spacer(modifier = Modifier.height(6.dp))

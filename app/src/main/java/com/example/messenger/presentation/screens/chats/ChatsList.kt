@@ -42,6 +42,7 @@ internal fun ChatsList(
     onMarkUnread: (String) -> Unit,
     onDeleteForMe: (String) -> Unit,
     onDeleteForEveryone: (String) -> Unit,
+    header: (@Composable () -> Unit)? = null,
 ) {
     val currentUserId = uiState.currentUserId
     val navScope = LocalNavAnimatedVisibilityScope.current
@@ -65,6 +66,9 @@ internal fun ChatsList(
                 bottom = if (barAtBottom) 116.dp else 96.dp,
             ),
         ) {
+            if (header != null) {
+                item(key = CHATS_HEADER_KEY) { header() }
+            }
             itemsIndexed(uiState.conversations, key = { _, it -> it.id }) { index, conversation ->
                 val otherIdx = conversation.participantIds.indexOfFirst { it != currentUserId }
                 val otherUserId = conversation.participantIds.getOrNull(otherIdx) ?: ""
@@ -133,3 +137,5 @@ internal fun ChatsList(
         }
     }
 }
+
+private const val CHATS_HEADER_KEY = "chats_header"

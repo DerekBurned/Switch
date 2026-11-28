@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.messenger.domain.richtext.MessageMarkup
 import com.example.messenger.presentation.theme.messengerTokens
 
 @Composable
@@ -61,7 +62,7 @@ fun ReplyQuote(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = text.orEmpty(),
+                text = MessageMarkup.stripTruncated(text.orEmpty()),
                 color = contentColor.copy(alpha = 0.8f),
                 fontSize = 12.sp,
                 maxLines = 1,

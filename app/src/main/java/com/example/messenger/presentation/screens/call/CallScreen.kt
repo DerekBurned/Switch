@@ -18,6 +18,8 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.messenger.R
+import com.example.messenger.domain.featureflag.FeatureFlag
+import com.example.messenger.presentation.featureflag.featureEnabled
 
 @Composable
 fun CallScreen(
@@ -53,11 +55,12 @@ fun CallScreen(
         }
     }
 
+    val videoEnabled = featureEnabled(FeatureFlag.CALLS_VIDEO)
     CallScreenContent(
         state = state,
         micDenied = permissions.micDenied,
         onBack = onBack,
-        onAccept = { permissions.requestForCall(video = state.isVideoCall) { viewModel.acceptCall() } },
+        onAccept = { permissions.requestForCall(video = state.isVideoCall && videoEnabled) { viewModel.acceptCall() } },
         onDecline = viewModel::declineCall,
         onEnd = viewModel::endCall,
         onToggleSpeaker = viewModel::toggleSpeaker,

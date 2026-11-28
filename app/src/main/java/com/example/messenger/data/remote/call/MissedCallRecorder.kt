@@ -27,6 +27,15 @@ class MissedCallRecorder @Inject constructor(
     private val messageRepository: IMessageRepository,
 ) {
 
+    suspend fun recordPlaced(callerId: String, calleeId: String) {
+        if (callerId.isBlank() || calleeId.isBlank()) {
+            Log.w(TAG, "recordPlaced skipped: blank ids caller=$callerId callee=$calleeId")
+            return
+        }
+        conversationRepository.createConversation(listOf(callerId, calleeId))
+            .onFailure { Log.w(TAG, "recordPlaced: failed to create conversation", it) }
+    }
+
     suspend fun record(callerId: String, calleeId: String, callerName: String, video: Boolean = false) {
         if (callerId.isBlank() || calleeId.isBlank()) {
             Log.w(TAG, "record skipped: blank ids caller=$callerId callee=$calleeId")

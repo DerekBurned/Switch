@@ -13,5 +13,6 @@ data class ChangePhoneUiState(
     val otp: String = "",
     val verificationId: String? = null,
     val isLoading: Boolean = false,
+    val profileSyncPending: Boolean = false,
     val error: UiText? = null,
 ) : UiState

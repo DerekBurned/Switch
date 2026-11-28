@@ -43,7 +43,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun SearchResultsOverlay(
     query: String,
-    onConversationCreated: (conversationId: String, partnerId: String, partnerName: String) -> Unit,
+    onConversationOpened: (conversationId: String, partnerId: String, partnerName: String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: SearchUsersViewModel = hiltViewModel(),
 ) {
@@ -57,14 +57,14 @@ fun SearchResultsOverlay(
 
     ObserveAsEvents(viewModel.effect) { effect ->
         when (effect) {
-            is SearchUsersEffect.ConversationCreated -> {
+            is SearchUsersEffect.ConversationOpened -> {
                 val conversation = effect.conversation
                 val myUid = FirebaseAuth.getInstance().currentUser?.uid
                 val idx = conversation.participantIds.indexOfFirst { it != myUid }
                 val partnerId = conversation.participantIds.getOrNull(idx) ?: ""
                 val partnerName = conversation.participantNames.getOrNull(idx)
                     ?.takeIf { it.isNotBlank() } ?: "Unknown"
-                onConversationCreated(conversation.id, partnerId, partnerName)
+                onConversationOpened(conversation.id, partnerId, partnerName)
             }
         }
     }
@@ -82,7 +82,7 @@ fun SearchResultsOverlay(
                 ),
         ) {
             when {
-                uiState.isCreatingConversation || uiState.isLoading -> {
+                uiState.isOpeningConversation || uiState.isLoading -> {
                     CircularProgressIndicator(
                         modifier = Modifier.align(Alignment.Center),
                         color = PrimaryBlue,
@@ -106,7 +106,7 @@ fun SearchResultsOverlay(
                                 items(searched, key = { "s_${it.id}" }) { user ->
                                     SearchResultRow(
                                         user = user,
-                                        onClick = { viewModel.createConversationWithUser(user) },
+                                        onClick = { viewModel.openConversationWithUser(user) },
                                     )
                                 }
                             }
@@ -115,7 +115,7 @@ fun SearchResultsOverlay(
                                 items(opened, key = { "o_${it.id}" }) { user ->
                                     SearchResultRow(
                                         user = user,
-                                        onClick = { viewModel.createConversationWithUser(user) },
+                                        onClick = { viewModel.openConversationWithUser(user) },
                                     )
                                 }
                             }
@@ -128,7 +128,7 @@ fun SearchResultsOverlay(
                     contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
                 ) {
                     items(uiState.users, key = { it.id }) { user ->
-                        SearchResultRow(user = user, onClick = { viewModel.createConversationWithUser(user) })
+                        SearchResultRow(user = user, onClick = { viewModel.openConversationWithUser(user) })
                     }
                 }
             }

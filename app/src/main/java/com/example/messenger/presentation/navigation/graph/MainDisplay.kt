@@ -88,6 +88,9 @@ import com.example.messenger.presentation.navigation.LanguageRoute
 import com.example.messenger.presentation.navigation.NotificationsRoute
 import com.example.messenger.presentation.navigation.PrivacyRoute
 import com.example.messenger.presentation.navigation.ProfileRoute
+import com.example.messenger.presentation.navigation.LinkDeviceRoute
+import com.example.messenger.presentation.navigation.LinkedDevicesRoute
+import com.example.messenger.presentation.navigation.RecoveryCodeRoute
 import com.example.messenger.presentation.navigation.SecurityRoute
 import com.example.messenger.presentation.navigation.SettingsRoute
 import com.example.messenger.presentation.screens.auth.AuthIntent
@@ -100,6 +103,7 @@ import com.example.messenger.presentation.screens.chat.ChatScreenWithNav
 import com.example.messenger.presentation.screens.chats.ChatsScreen
 import com.example.messenger.presentation.screens.chatuserprofile.ChatUserProfileScreen
 import com.example.messenger.presentation.screens.contacts.ContactsScreen
+import com.example.messenger.presentation.screens.devices.LinkedDevicesScreen
 import com.example.messenger.presentation.screens.editchat.EditChatScreen
 import com.example.messenger.presentation.screens.editcontactdata.EditContactDataScreen
 import com.example.messenger.presentation.screens.editprofile.EditProfileScreen
@@ -107,6 +111,10 @@ import com.example.messenger.presentation.screens.profile.ProfileScreen
 import com.example.messenger.presentation.screens.settings.NotificationsScreen
 import com.example.messenger.presentation.screens.settings.PrivacyScreen
 import com.example.messenger.presentation.screens.settings.SecurityScreen
+import com.example.messenger.presentation.screens.link.ApproveLinkScreen
+import com.example.messenger.presentation.screens.recovery.RecoveryCodeScreen
+import com.example.messenger.presentation.screens.recovery.RecoveryPromptDialog
+import com.example.messenger.presentation.screens.recovery.RecoveryPromptViewModel
 import com.example.messenger.presentation.screens.settings.SettingsScreen
 import com.example.messenger.presentation.screens.settings.appearance.AppearanceScreen
 import com.example.messenger.presentation.screens.settings.datastorage.DataStorageScreen
@@ -163,6 +171,10 @@ internal fun MainDisplay(
         animationSpec = spring(dampingRatio = 0.9f, stiffness = 300f),
         label = "callBarInset",
     )
+
+    val recoveryPromptViewModel: RecoveryPromptViewModel =
+        tabViewModelOwner?.let { hiltViewModel(it) } ?: hiltViewModel()
+    val recoveryPrompt by recoveryPromptViewModel.state.collectAsStateWithLifecycle()
 
     val clipPlayerViewModel: ClipPlayerViewModel =
         tabViewModelOwner?.let { hiltViewModel(it) } ?: hiltViewModel()
@@ -304,6 +316,8 @@ internal fun MainDisplay(
                                                 )
                                             },
                                             onEditChats = { backStack.add(EditChatRoute) },
+                                            showRecoveryBanner = recoveryPrompt.showBanner,
+                                            onRecoveryBannerClick = { backStack.add(RecoveryCodeRoute) },
                                         )
                                     }
                                 }
@@ -357,7 +371,38 @@ internal fun MainDisplay(
                                 entry<AppearanceRoute> { AppearanceScreen(onBack = { backStack.removeLastOrNull() }) }
                                 entry<LanguageRoute> { LanguageScreen(onBack = { backStack.removeLastOrNull() }) }
                                 entry<DataStorageRoute> { DataStorageScreen(onBack = { backStack.removeLastOrNull() }) }
-                                entry<SecurityRoute> { SecurityScreen(onBack = { backStack.removeLastOrNull() }) }
+                                entry<SecurityRoute> {
+                                    SecurityScreen(
+                                        onBack = { backStack.removeLastOrNull() },
+                                        recoverySaved = recoveryPrompt.saved,
+                                        onRecoveryCodeClick = { backStack.add(RecoveryCodeRoute) },
+                                        onLinkDeviceClick = { backStack.add(LinkDeviceRoute) },
+                                        onLinkedDevicesClick = { backStack.add(LinkedDevicesRoute) },
+                                    )
+                                }
+                                entry<RecoveryCodeRoute> {
+                                    RecoveryCodeScreen(onBack = { backStack.removeLastOrNull() })
+                                }
+                                entry<LinkDeviceRoute> {
+                                    if (featureEnabled(FeatureFlag.LINKED_DEVICES)) {
+                                        ApproveLinkScreen(onBack = { backStack.removeLastOrNull() })
+                                    } else {
+                                        LaunchedEffect(Unit) { backStack.removeLastOrNull() }
+                                    }
+                                }
+                                entry<LinkedDevicesRoute> {
+                                    if (featureEnabled(FeatureFlag.LINKED_DEVICES)) {
+                                        LinkedDevicesScreen(
+                                            onBack = { backStack.removeLastOrNull() },
+                                            onCreateRecoveryCode = {
+                                                backStack.removeLastOrNull()
+                                                backStack.add(RecoveryCodeRoute)
+                                            },
+                                        )
+                                    } else {
+                                        LaunchedEffect(Unit) { backStack.removeLastOrNull() }
+                                    }
+                                }
 
                                 entry<ProfileRoute> {
                                     ProfileScreen(
@@ -486,6 +531,12 @@ internal fun MainDisplay(
                                             ChatScreenWithNav(
                                                 sharedKeyPartnerId = key.partnerId,
                                                 onBackClick = { backStack.removeLastOrNull() },
+                                                onConversationReplaced = { conversationId ->
+                                                    val index = backStack.lastIndexOf(key)
+                                                    if (index >= 0) {
+                                                        backStack[index] = key.copy(conversationId = conversationId)
+                                                    }
+                                                },
                                                 onIntercultorProfileClick = { avatarUrl, partnerName ->
                                                     if (key.partnerId.isNotBlank()) {
                                                         backStack.add(
@@ -526,7 +577,7 @@ internal fun MainDisplay(
                         if (isTabRoute && isSearching && searchEnabled) {
                             SearchResultsOverlay(
                                 query = searchQuery,
-                                onConversationCreated = { conversationId, partnerId, partnerName ->
+                                onConversationOpened = { conversationId, partnerId, partnerName ->
                                     isSearching = false
                                     searchQuery = ""
                                     backStack.add(ChatRoute(conversationId, partnerId, partnerName))
@@ -660,6 +711,15 @@ internal fun MainDisplay(
             CallBarOverlay(
                 onOpenCall = { openActiveCall(accept = false) },
                 modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (recoveryPrompt.showPrompt && isTabRoute && activeCall == null) {
+            RecoveryPromptDialog(
+                onCreate = {
+                    recoveryPromptViewModel.onPromptAnswered()
+                    backStack.add(RecoveryCodeRoute)
+                },
+                onLater = recoveryPromptViewModel::onPromptAnswered,
             )
         }
     }

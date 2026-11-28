@@ -52,6 +52,15 @@ data object DataStorageRoute : NavKey
 data object SecurityRoute : NavKey
 
 @Serializable
+data object RecoveryCodeRoute : NavKey
+
+@Serializable
+data object LinkDeviceRoute : NavKey
+
+@Serializable
+data object LinkedDevicesRoute : NavKey
+
+@Serializable
 data class ChatRoute(
     val conversationId: String,
     val partnerId: String = "",

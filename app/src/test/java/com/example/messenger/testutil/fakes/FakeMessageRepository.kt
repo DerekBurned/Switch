@@ -48,10 +48,15 @@ class FakeMessageRepository : IMessageRepository {
         return markReadResult
     }
 
+    val observedRecent = mutableListOf<String>()
+
     override suspend fun observeRecentMessages(
         conversationId: String,
         limit: Long,
-    ): Flow<Result<Unit>> = recentResults
+    ): Flow<Result<Unit>> {
+        observedRecent += conversationId
+        return recentResults
+    }
 
     override suspend fun loadOlderMessages(conversationId: String, limit: Long): Result<Int> =
         loadOlderResult

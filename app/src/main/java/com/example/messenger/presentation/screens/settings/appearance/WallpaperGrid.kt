@@ -35,7 +35,7 @@ internal fun WallpaperGrid(
     customEnabled: Boolean = true,
 ) {
     val tokens = messengerTokens
-    val customTiles = if (customEnabled) saved.map { GridTile.Saved(it) } + GridTile.Add else emptyList()
+    val customTiles = saved.map { GridTile.Saved(it) } + listOfNotNull(GridTile.Add.takeIf { customEnabled })
     val rows = (presets.map { GridTile.Preset(it) } + customTiles).chunked(3)
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -65,6 +65,7 @@ internal fun WallpaperGrid(
                             onApply = { onSelectSaved(tile.wallpaper) },
                             onRename = { onRename(tile.wallpaper) },
                             onDelete = { onDelete(tile.wallpaper) },
+                            editable = customEnabled,
                             modifier = Modifier.weight(1f),
                         )
                         GridTile.Add -> BackgroundTile(

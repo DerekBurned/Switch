@@ -19,14 +19,19 @@ import com.example.messenger.domain.model.Conversation
 import com.example.messenger.domain.model.MediaItem
 import com.example.messenger.domain.model.Message
 import com.example.messenger.domain.model.MessageStatus
+import com.example.messenger.domain.model.User
 import com.example.messenger.domain.model.sync.SyncAction
 import com.example.messenger.domain.model.sync.SyncEntityType
 import com.example.messenger.testutil.AndroidLogExtension
 import com.example.messenger.testutil.ObjectBoxExtension
+import com.example.messenger.testutil.fakes.FakeUserRepository
+import com.google.android.gms.tasks.Tasks
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
@@ -45,6 +50,15 @@ class MessageRepositoryImplIntegrationTest {
     private val firestore = mockk<FirestoreService>()
     private val auth = mockk<FirebaseAuthService> { every { getCurrentUserId() } returns "me" }
 
+    private val conversations by lazy {
+        ConversationRepositoryImpl(
+            firestoreService = firestore,
+            conversationBox = obx.box(),
+            messageBox = obx.box(),
+            authService = auth,
+        )
+    }
+
     private val repository by lazy {
         MessageRepositoryImpl(
             messageBox = obx.box(),
@@ -52,7 +66,26 @@ class MessageRepositoryImplIntegrationTest {
             syncQueueBox = obx.box(),
             firestoreService = firestore,
             authService = auth,
+            conversationRepository = conversations,
         )
+    }
+
+    private val sync by lazy {
+        SyncRepositoryImpl(
+            syncQueueBox = obx.box(),
+            messageBox = obx.box(),
+            firestoreService = firestore,
+            conversationRepository = conversations,
+            userRepository = FakeUserRepository(),
+        )
+    }
+
+    private suspend fun openChatWithBob(): Conversation {
+        coEvery { firestore.findExistingConversation(listOf("me", "bob"), "me") } returns Result.success(null)
+        coEvery { firestore.getUserProfile(any()) } returns Result.success(User(id = "bob", username = "Bob"))
+        every { firestore.newConversationId() } returns "c-new"
+        every { firestore.createConversation(any()) } returns Tasks.forResult(null)
+        return conversations.openConversation(listOf("me", "bob")).getOrThrow()
     }
 
     private fun seedConversation(clearedAtForMe: Long = 0) {
@@ -82,6 +115,7 @@ class MessageRepositoryImplIntegrationTest {
 
     @Test
     fun `sent message is stored and appears in the conversation stream`() = runTest {
+        seedConversation()
         coEvery { firestore.sendMessage(any(), any()) } returns Result.success(Unit)
 
         repository.sendMessage(text("m1"))
@@ -96,7 +130,120 @@ class MessageRepositoryImplIntegrationTest {
     }
 
     @Test
+    fun `the first message in an opened chat creates the conversation before it is sent`() = runTest {
+        coEvery { firestore.sendMessage(any(), any()) } returns Result.success(Unit)
+        val chat = openChatWithBob()
+
+        repository.sendMessage(
+            Message.Text(id = "m1", conversationId = chat.id, senderId = "me", text = "hi", timestamp = 5),
+        )
+
+        coVerifyOrder {
+            firestore.createConversation(match { it.id == "c-new" && it.participantIds == listOf("me", "bob") })
+            firestore.sendMessage(match { it.id == "m1" }, any())
+        }
+        val stored = obx.box<ObxConversation>().all.single()
+        assertThat(stored.uid).isEqualTo("c-new")
+        assertThat(stored.lastMessage).isEqualTo("hi")
+    }
+
+    @Test
+    fun `the first message in a chat the partner started meanwhile goes to the partner's conversation`() = runTest {
+        coEvery { firestore.sendMessage(any(), any()) } returns Result.success(Unit)
+        val chat = openChatWithBob()
+        coEvery { firestore.findExistingConversation(listOf("me", "bob"), "me") } returns Result.success(
+            Conversation(id = "c-partner", participantIds = listOf("bob", "me")),
+        )
+
+        repository.sendMessage(Message.Text(id = "m1", conversationId = chat.id, senderId = "me", text = "hi"))
+
+        coVerify { firestore.sendMessage(match { it.id == "m1" && it.conversationId == "c-partner" }, any()) }
+        verify(exactly = 0) { firestore.createConversation(any()) }
+        assertThat(storedRow("m1").conversationId).isEqualTo("c-partner")
+        val stored = obx.box<ObxConversation>().all.single()
+        assertThat(stored.uid).isEqualTo("c-partner")
+        assertThat(stored.lastMessage).isEqualTo("hi")
+    }
+
+    @Test
+    fun `two messages from a new chat create the conversation only once`() = runTest {
+        coEvery { firestore.sendMessage(any(), any()) } returns Result.failure(Exception("offline"))
+        val chat = openChatWithBob()
+
+        repository.sendMessage(Message.Text(id = "m1", conversationId = chat.id, senderId = "me", text = "hi"))
+        repository.sendMessage(Message.Text(id = "m2", conversationId = chat.id, senderId = "me", text = "again"))
+
+        verify(exactly = 1) { firestore.createConversation(any()) }
+        assertThat(obx.box<ObxConversation>().all.map { it.uid }).containsExactly("c-new")
+        assertThat(obx.box<ObxMessage>().all.map { it.uid }).containsExactly("m1", "m2")
+    }
+
+    @Test
+    fun `a failed first message resent by sync is delivered with one conversation and no duplicate`() = runTest {
+        coEvery { firestore.sendMessage(any(), any()) } returnsMany listOf(
+            Result.failure(Exception("offline")),
+            Result.success(Unit),
+        )
+        val chat = openChatWithBob()
+
+        repository.sendMessage(Message.Text(id = "m1", conversationId = chat.id, senderId = "me", text = "hi"))
+        assertThat(storedRow("m1").status).isEqualTo(MessageStatus.FAILED.name)
+
+        sync.processSyncQueue()
+
+        verify(exactly = 1) { firestore.createConversation(any()) }
+        coVerify(exactly = 2) { firestore.sendMessage(match { it.id == "m1" }, any()) }
+        assertThat(obx.box<ObxMessage>().all.map { it.uid }).containsExactly("m1")
+        assertThat(storedRow("m1").status).isEqualTo(MessageStatus.SENT.name)
+        assertThat(obx.box<ObxSyncQueueItem>().all).isEmpty()
+    }
+
+    @Test
+    fun `a message to a conversation that is neither stored, opened nor on the server fails and is queued`() = runTest {
+        coEvery { firestore.fetchConversation("c1") } returns Result.failure(Exception("denied"))
+
+        val result = repository.sendMessage(text("m1"))
+
+        assertThat(result.isFailure).isTrue()
+        assertThat(storedRow("m1").status).isEqualTo(MessageStatus.FAILED.name)
+        assertThat(obx.box<ObxSyncQueueItem>().all.single().entityId).isEqualTo("m1")
+        coVerify(exactly = 0) { firestore.sendMessage(any(), any()) }
+    }
+
+    @Test
+    fun `a reply to a conversation only the server has is sent without creating one`() = runTest {
+        coEvery { firestore.fetchConversation("c1") } returns Result.success(
+            Conversation(id = "c1", participantIds = listOf("bob", "me")),
+        )
+        coEvery { firestore.sendMessage(any(), any()) } returns Result.success(Unit)
+
+        repository.sendMessage(text("m1"))
+
+        coVerify { firestore.sendMessage(match { it.id == "m1" }, any()) }
+        verify(exactly = 0) { firestore.createConversation(any()) }
+        assertThat(conversationRow().uid).isEqualTo("c1")
+    }
+
+    @Test
+    fun `a first message after restoring a draft creates the conversation under the same id`() = runTest {
+        coEvery { firestore.sendMessage(any(), any()) } returns Result.success(Unit)
+        coEvery { firestore.fetchConversation("c1") } returns Result.failure(Exception("denied"))
+        coEvery { firestore.findExistingConversation(any(), "me") } returns Result.success(null)
+        coEvery { firestore.getUserProfile(any()) } returns Result.success(User(id = "bob", username = "Bob"))
+        every { firestore.createConversation(any()) } returns Tasks.forResult(null)
+
+        conversations.restoreConversation("c1", listOf("me", "bob"))
+        repository.sendMessage(text("m1"))
+
+        coVerifyOrder {
+            firestore.createConversation(match { it.id == "c1" && it.participantIds == listOf("me", "bob") })
+            firestore.sendMessage(match { it.id == "m1" && it.conversationId == "c1" }, any())
+        }
+    }
+
+    @Test
     fun `failed send marks the message FAILED and queues a SEND retry`() = runTest {
+        seedConversation()
         coEvery { firestore.sendMessage(any(), any()) } returns Result.failure(Exception("offline"))
 
         val result = repository.sendMessage(text("m1"))

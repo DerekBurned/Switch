@@ -36,11 +36,11 @@ class SafetyNumberViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             val myUid = authService.getCurrentUserId() ?: return@launch
             val peer = peerKeyRegistry.ensurePeerKey(partnerId)
-            if (peer == null) {
+            val identity = runCatching { identityKeyStore.current(myUid) }.getOrNull()
+            if (peer == null || identity == null) {
                 _state.value = SafetyNumberState(available = false, partnerId = partnerId)
                 return@launch
             }
-            val identity = identityKeyStore.getOrCreate(myUid)
             _state.value = SafetyNumberState(
                 available = true,
                 partnerId = partnerId,

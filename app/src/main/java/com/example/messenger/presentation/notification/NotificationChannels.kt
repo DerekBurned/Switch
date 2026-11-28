@@ -20,6 +20,8 @@ object NotificationChannels {
 
     const val MISSED_CALLS = "missed_calls_channel"
 
+    const val ACCOUNT_SECURITY = "account_security_channel"
+
     private const val GROUP_MESSAGES = "messages_group"
     private const val GROUP_CALLS = "calls_group"
 
@@ -102,6 +104,19 @@ object NotificationChannels {
                 setShowBadge(true)
             }
             nm.createNotificationChannel(missed)
+        }
+
+        if (nm.getNotificationChannel(ACCOUNT_SECURITY) == null) {
+            val security = NotificationChannel(
+                ACCOUNT_SECURITY,
+                context.getString(R.string.notif_channel_security_name),
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = context.getString(R.string.notif_channel_security_desc)
+                enableVibration(true)
+                setShowBadge(true)
+            }
+            nm.createNotificationChannel(security)
         }
     }
 }

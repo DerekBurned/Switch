@@ -21,6 +21,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
@@ -125,7 +127,7 @@ class MainActivity : ComponentActivity() {
                         video = call != null && (call.localVideoOn || call.remoteVideoOn),
                     )
                 }
-                Box(modifier = Modifier.fillMaxSize()) {
+                Box(modifier = Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
                     AppNavigation(
                         pendingRoute = pendingRoute.value,
                         onRouteConsumed = { pendingRoute.value = null },
@@ -219,7 +221,7 @@ class MainActivity : ComponentActivity() {
                 requestCode = REQ_PIP_CAMERA,
             )
         }
-        if (maxNumPictureInPictureActions >= 4 && featureFlags.isEnabled(FeatureFlag.CALLS_SPEAKER)) {
+        if (maxNumPictureInPictureActions >= 4 && (call.speakerOn || featureFlags.isEnabled(FeatureFlag.CALLS_SPEAKER))) {
             actions += pipAction(
                 iconRes = R.drawable.ic_pip_speaker,
                 title = if (call.speakerOn) "Speaker off" else "Speaker on",

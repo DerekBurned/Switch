@@ -48,6 +48,7 @@ import com.example.messenger.domain.model.MediaItem
 import com.example.messenger.domain.model.MediaTransfer
 import com.example.messenger.domain.model.Message
 import com.example.messenger.domain.model.MessageStatus
+import com.example.messenger.presentation.components.chat.RichMessageText
 import com.example.messenger.presentation.components.common.MessageStatusIcon
 import com.example.messenger.presentation.featureflag.featureEnabled
 import com.example.messenger.presentation.theme.BubbleSent
@@ -107,8 +108,9 @@ fun MediaAlbumGrid(
                     onCancelDownload = onCancelDownload,
                 )
                 if (message.caption.isNotBlank()) {
-                    Text(
-                        text = message.caption,
+                    RichMessageText(
+                        raw = message.caption,
+                        messageKey = message.id,
                         color = if (isMe) Color.White else tokens.textPrimary,
                         fontSize = 15.sp,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),

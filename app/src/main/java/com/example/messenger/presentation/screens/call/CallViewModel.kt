@@ -14,6 +14,7 @@ import com.example.messenger.data.remote.call.telecom.TelecomCallManager
 import com.example.messenger.data.remote.call.telecom.TelecomCallMeta
 import com.example.messenger.domain.featureflag.FeatureFlag
 import com.example.messenger.domain.featureflag.FeatureFlags
+import com.example.messenger.domain.featureflag.refuses
 import com.example.messenger.domain.repository.IConversationRepository
 import com.example.messenger.domain.repository.IUserRepository
 import com.example.messenger.domain.service.ICallService
@@ -223,9 +224,22 @@ class CallViewModel @Inject constructor(
     fun declineCall() = sendAction(CallForegroundService.ACTION_DECLINE)
     fun endCall() = sendAction(CallForegroundService.ACTION_END)
     fun toggleMute() = sendAction(CallForegroundService.ACTION_TOGGLE_MUTE)
-    fun toggleSpeaker() = sendAction(CallForegroundService.ACTION_TOGGLE_SPEAKER)
-    fun toggleCamera() = sendAction(CallForegroundService.ACTION_TOGGLE_CAMERA)
-    fun switchCamera() = sendAction(CallForegroundService.ACTION_SWITCH_CAMERA)
+    fun toggleSpeaker() {
+        val turningOn = ActiveCallHolder.snapshot()?.speakerOn != true
+        if (turningOn && featureFlags.refuses(FeatureFlag.CALLS_SPEAKER)) return
+        sendAction(CallForegroundService.ACTION_TOGGLE_SPEAKER)
+    }
+
+    fun toggleCamera() {
+        val turningOn = ActiveCallHolder.snapshot()?.localVideoOn != true
+        if (turningOn && featureFlags.refuses(FeatureFlag.CALLS_VIDEO)) return
+        sendAction(CallForegroundService.ACTION_TOGGLE_CAMERA)
+    }
+
+    fun switchCamera() {
+        if (featureFlags.refuses(FeatureFlag.CALLS_FLIP_CAMERA)) return
+        sendAction(CallForegroundService.ACTION_SWITCH_CAMERA)
+    }
 
     val videoService: ICallService get() = callService
 

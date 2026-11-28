@@ -1,6 +1,9 @@
 package com.example.messenger.presentation.screens.editchat
 
 import androidx.lifecycle.viewModelScope
+import com.example.messenger.domain.featureflag.FeatureFlag
+import com.example.messenger.domain.featureflag.FeatureFlags
+import com.example.messenger.domain.featureflag.refuses
 import com.example.messenger.domain.usecase.conversation.DeleteConversationUseCase
 import com.example.messenger.domain.usecase.conversation.MarkConversationAsReadUseCase
 import com.example.messenger.domain.usecase.conversation.ObserveConversationsUseCase
@@ -17,6 +20,7 @@ class EditChatViewModel @Inject constructor(
     private val observeConversationsUseCase: ObserveConversationsUseCase,
     private val deleteConversationUseCase: DeleteConversationUseCase,
     private val markConversationAsReadUseCase: MarkConversationAsReadUseCase,
+    private val featureFlags: FeatureFlags,
 ) : StateViewModel<EditChatUiState, EditChatEffect>(initialState = EditChatUiState()) {
 
     private var seeded = false
@@ -50,6 +54,7 @@ class EditChatViewModel @Inject constructor(
     }
 
     fun deleteSelected() {
+        if (featureFlags.refuses(FeatureFlag.CHAT_LIST_EDIT)) return
         val ids = currentState.selectedIds.toList()
         viewModelScope.launch {
             ids.forEach { deleteConversationUseCase(it) }
@@ -58,6 +63,7 @@ class EditChatViewModel @Inject constructor(
     }
 
     fun markAllRead() {
+        if (featureFlags.refuses(FeatureFlag.CHAT_LIST_EDIT)) return
         val ids = currentState.selectedIds.toList()
         viewModelScope.launch {
             ids.forEach { markConversationAsReadUseCase(it) }

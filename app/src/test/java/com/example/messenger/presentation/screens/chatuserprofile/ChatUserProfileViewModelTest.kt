@@ -10,15 +10,18 @@ import assertk.assertions.isTrue
 import com.example.messenger.data.media.ClipPlaybackController
 import com.example.messenger.data.media.ClipPlaybackState
 import com.example.messenger.data.media.ClipQueueItem
+import com.example.messenger.domain.featureflag.FeatureFlag
 import com.example.messenger.domain.model.Conversation
 import com.example.messenger.domain.model.MediaItem
 import com.example.messenger.domain.model.Message
 import com.example.messenger.domain.model.User
 import com.example.messenger.domain.model.voicemessage.Clip
 import com.example.messenger.domain.usecase.user.GetUserByIdUseCase
+import com.example.messenger.testutil.AndroidLogExtension
 import com.example.messenger.testutil.MainDispatcherExtension
 import com.example.messenger.testutil.fakes.FakeClipRepository
 import com.example.messenger.testutil.fakes.FakeConversationRepository
+import com.example.messenger.testutil.fakes.FakeFeatureFlags
 import com.example.messenger.testutil.fakes.FakeMediaRepository
 import com.example.messenger.testutil.fakes.FakeMessageRepository
 import com.example.messenger.testutil.fakes.FakeUserRepository
@@ -38,13 +41,19 @@ class ChatUserProfileViewModelTest {
     @RegisterExtension
     val mainDispatcher = MainDispatcherExtension()
 
+    @JvmField
+    @RegisterExtension
+    val log = AndroidLogExtension()
+
+    private val featureFlags = FakeFeatureFlags()
     private val userRepository = FakeUserRepository()
     private val conversationRepository = FakeConversationRepository()
     private val messageRepository = FakeMessageRepository()
     private val mediaRepository = FakeMediaRepository()
     private val clipRepository = FakeClipRepository()
+    private val playbackState = MutableStateFlow(ClipPlaybackState())
     private val playbackController = mockk<ClipPlaybackController>(relaxed = true) {
-        every { state } returns MutableStateFlow(ClipPlaybackState())
+        every { state } returns playbackState
     }
 
     private fun createViewModel(userId: String = PARTNER, conversationId: String? = CONVERSATION) =
@@ -56,6 +65,7 @@ class ChatUserProfileViewModelTest {
             mediaRepository = mediaRepository,
             clipRepository = clipRepository,
             playbackController = playbackController,
+            featureFlags = featureFlags,
             savedStateHandle = SavedStateHandle(mapOf("userId" to userId, "conversationId" to conversationId)),
         )
 
@@ -312,6 +322,97 @@ class ChatUserProfileViewModelTest {
         mediaRepository.transfers.value = progress
 
         assertThat(viewModel.uiState.value.transfers).isEqualTo(progress)
+    }
+
+    @Test
+    fun `shared media is not loaded while it is switched off`() = runTest {
+        featureFlags.setOff(FeatureFlag.PARTNER_PROFILE_SHARED_MEDIA)
+        messageRepository.messages.value = listOf(photoMessage("m1", 100))
+
+        val viewModel = createViewModel()
+        viewModel.loadMoreMedia()
+
+        assertThat(viewModel.uiState.value.sharedMedia.photos).isEmpty()
+        assertThat(messageRepository.sharedMediaRequests).isEmpty()
+    }
+
+    @Test
+    fun `loading more media stops once shared media is switched off`() = runTest {
+        messageRepository.sharedMediaPage = { Result.success(fullPage()) }
+        val viewModel = createViewModel()
+
+        featureFlags.setOff(FeatureFlag.PARTNER_PROFILE_SHARED_MEDIA)
+        viewModel.loadMoreMedia()
+
+        assertThat(messageRepository.sharedMediaRequests).containsExactly(CONVERSATION to null)
+    }
+
+    @Test
+    fun `a voice message does not start playing while playback is switched off`() = runTest {
+        messageRepository.sharedMediaPage = { Result.success(listOf(voiceMessage("v1"))) }
+        val viewModel = createViewModel()
+        featureFlags.setOff(FeatureFlag.CLIP_PLAYBACK)
+
+        viewModel.toggleVoice("v1")
+
+        verify(exactly = 0) { playbackController.toggle(any()) }
+    }
+
+    @Test
+    fun `a playing voice message can still be paused while playback is switched off`() = runTest {
+        messageRepository.sharedMediaPage = { Result.success(listOf(voiceMessage("v1"))) }
+        val viewModel = createViewModel()
+        featureFlags.setOff(FeatureFlag.CLIP_PLAYBACK)
+        playbackState.value = ClipPlaybackState(messageId = "v1", isPlaying = true)
+
+        viewModel.toggleVoice("v1")
+
+        verify(exactly = 1) { playbackController.toggle(any()) }
+    }
+
+    @Test
+    fun `a voice message still plays while only seeking is switched off`() = runTest {
+        messageRepository.sharedMediaPage = { Result.success(listOf(voiceMessage("v1"))) }
+        val viewModel = createViewModel()
+        featureFlags.setOff(FeatureFlag.CLIP_SEEK)
+
+        viewModel.toggleVoice("v1")
+
+        verify(exactly = 1) { playbackController.toggle(any()) }
+    }
+
+    @Test
+    fun `another voice message does not start while one plays and playback is switched off`() = runTest {
+        messageRepository.sharedMediaPage = { Result.success(listOf(voiceMessage("v1"), voiceMessage("v2"))) }
+        val viewModel = createViewModel()
+        featureFlags.setOff(FeatureFlag.CLIP_PLAYBACK)
+        playbackState.value = ClipPlaybackState(messageId = "v1", isPlaying = true)
+
+        viewModel.toggleVoice("v2")
+
+        verify(exactly = 0) { playbackController.toggle(any()) }
+    }
+
+    @Test
+    fun `downloads are refused while downloads are switched off`() = runTest {
+        featureFlags.setOff(FeatureFlag.MEDIA_DOWNLOAD)
+        val viewModel = createViewModel()
+
+        viewModel.downloadMedia(MediaItem(id = "i1", kind = MediaItem.IMAGE))
+
+        assertThat(mediaRepository.downloaded).isEmpty()
+    }
+
+    @Test
+    fun `cancelling transfers is refused while cancelling is switched off`() = runTest {
+        featureFlags.setOff(FeatureFlag.MEDIA_CANCEL_TRANSFER)
+        val viewModel = createViewModel()
+
+        viewModel.cancelUpload("m1", "item-m1")
+        viewModel.cancelDownload("i1")
+
+        assertThat(mediaRepository.cancelledUploads).isEmpty()
+        assertThat(mediaRepository.cancelledDownloads).isEmpty()
     }
 
     private companion object {

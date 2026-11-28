@@ -5,6 +5,9 @@ import androidx.lifecycle.viewModelScope
 import com.example.messenger.data.media.ClipPlaybackController
 import com.example.messenger.data.media.ClipPlaybackState
 import com.example.messenger.data.remote.auth.FirebaseAuthService
+import com.example.messenger.domain.featureflag.FeatureFlag
+import com.example.messenger.domain.featureflag.FeatureFlags
+import com.example.messenger.domain.featureflag.refuses
 import com.example.messenger.domain.repository.IConversationRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.StateFlow
@@ -23,17 +26,24 @@ class ClipPlayerViewModel @Inject constructor(
     private val controller: ClipPlaybackController,
     private val conversationRepository: IConversationRepository,
     private val authService: FirebaseAuthService,
+    private val featureFlags: FeatureFlags,
 ) : ViewModel() {
 
     val state: StateFlow<ClipPlaybackState> = controller.state
 
     fun pause() = controller.pause()
 
-    fun resume() = controller.resume()
+    fun resume() {
+        if (featureFlags.refuses(FeatureFlag.CLIP_MINI_PLAYER)) return
+        controller.resume()
+    }
 
     fun stop() = controller.stop()
 
-    fun setSpeed(value: Float) = controller.setSpeed(value)
+    fun setSpeed(value: Float) {
+        if (featureFlags.refuses(FeatureFlag.CLIP_PLAYBACK_SPEED)) return
+        controller.setSpeed(value)
+    }
 
     fun resolveTarget(conversationId: String, onResolved: (ClipChatTarget) -> Unit) {
         viewModelScope.launch {

@@ -9,6 +9,7 @@ import com.example.messenger.domain.service.ICallSignalingService
 import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
 import com.google.firebase.database.FirebaseDatabase
+import com.google.firebase.database.ServerValue
 import com.google.firebase.database.ValueEventListener
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -25,11 +26,7 @@ class FirebaseCallSignalingService @Inject constructor(
     private val callMembersRef get() = db.reference.child("callMembers")
 
     override suspend fun sendCallSignal(signal: CallSignal) {
-        callsRef
-            .child(signal.calleeId)
-            .child(signal.callId)
-            .setValue(signal.toDto())
-            .await()
+        db.reference.updateChildren(callSignalUpdate(signal)).await()
     }
 
     override fun observeIncomingCall(myUserId: String): Flow<CallSignal?> = callbackFlow {
@@ -154,7 +151,16 @@ class FirebaseCallSignalingService @Inject constructor(
     }
 
     private companion object {
-        
+
         const val RINGING_TTL_MS = 60_000L
     }
 }
+
+internal fun callSignalUpdate(signal: CallSignal): Map<String, Any> = mapOf(
+    "calls/${signal.calleeId}/${signal.callId}" to signal.toDto(),
+    "callChannels/${signal.channelName}" to mapOf(
+        "callerId" to signal.callerId,
+        "calleeId" to signal.calleeId,
+        "createdAt" to ServerValue.TIMESTAMP,
+    ),
+)

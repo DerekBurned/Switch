@@ -74,6 +74,12 @@ class BubbleActivity : ComponentActivity() {
                                         ChatScreenWithNav(
                                             inBubble = true,
                                             onBackClick = { finish() },
+                                            onConversationReplaced = { conversationId ->
+                                                val index = backStack.lastIndexOf(key)
+                                                if (index >= 0) {
+                                                    backStack[index] = key.copy(conversationId = conversationId)
+                                                }
+                                            },
                                         )
                                     }
                                 }

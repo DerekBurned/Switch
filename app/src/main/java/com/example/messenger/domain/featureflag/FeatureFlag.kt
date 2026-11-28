@@ -28,6 +28,7 @@ enum class FeatureFlag(val key: String, val parent: FeatureFlag? = null) {
     MESSAGE_COPY("message_copy", MESSAGE_MENU),
     MESSAGE_DELETE_FOR_ME("message_delete_for_me", MESSAGE_MENU),
     MESSAGE_DELETE_FOR_EVERYONE("message_delete_for_everyone", MESSAGE_MENU),
+    MESSAGE_RICH_TEXT("message_rich_text"),
     MESSAGE_REPLY("message_reply"),
     MESSAGE_SWIPE_REPLY("message_swipe_reply", MESSAGE_REPLY),
     MESSAGE_REPLY_JUMP("message_reply_jump", MESSAGE_REPLY),
@@ -65,6 +66,8 @@ enum class FeatureFlag(val key: String, val parent: FeatureFlag? = null) {
 
     SETTINGS_PRIVACY_CONTROLS("settings_privacy_controls"),
     SETTINGS_SECURITY("settings_security"),
+    SETTINGS_SECURITY_PLACEHOLDERS("settings_security_placeholders"),
+    LINKED_DEVICES("linked_devices"),
     SETTINGS_NOTIFICATION_CONTROLS("settings_notification_controls"),
     SETTINGS_DATA_STORAGE("settings_data_storage"),
     SETTINGS_LANGUAGE("settings_language"),

@@ -24,6 +24,7 @@ import coil3.request.allowHardware
 import com.example.messenger.R
 import com.example.messenger.di.UiEntryPoints
 import com.example.messenger.domain.featureflag.FeatureFlag
+import com.example.messenger.domain.richtext.MessageMarkup
 import com.example.messenger.presentation.BubbleActivity
 import com.example.messenger.presentation.MainActivity
 import dagger.hilt.android.EntryPointAccessors
@@ -79,7 +80,7 @@ object ChatNotifier {
             }
             if (senderAvatar.isNotBlank()) state.partnerAvatar = senderAvatar
             state.partnerIcon = icon
-            state.messages.add(Entry(text, timestamp, senderId, senderName, fromMe = false))
+            state.messages.add(Entry(MessageMarkup.strip(text), timestamp, senderId, senderName, fromMe = false))
             trim(state)
             if (flagOn(context, FeatureFlag.NOTIFICATION_SHORTCUTS)) {
                 ConversationShortcuts.push(context, conversationId, state.partnerId, state.partnerName, icon)
@@ -92,7 +93,7 @@ object ChatNotifier {
     fun appendOutgoing(context: Context, conversationId: String, text: String, timestamp: Long) {
         synchronized(lock) {
             val state = states[conversationId] ?: return
-            state.messages.add(Entry(text, timestamp, senderId = "", senderName = "", fromMe = true))
+            state.messages.add(Entry(MessageMarkup.strip(text), timestamp, senderId = "", senderName = "", fromMe = true))
             trim(state)
             post(context, conversationId, state, silent = true)
         }
@@ -137,12 +138,13 @@ object ChatNotifier {
 
     fun notifyFallback(context: Context, title: String?, body: String?) {
         val nm = context.getSystemService<NotificationManager>() ?: return
+        val cleanBody = body?.let { MessageMarkup.strip(it) }
         val notification = NotificationCompat.Builder(context, NotificationChannels.CHAT_MESSAGES)
             .setSmallIcon(R.drawable.ic_stat_notification)
             .setColor(ContextCompat.getColor(context, R.color.notification_accent))
             .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body.orEmpty()))
+            .setContentText(cleanBody)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(cleanBody.orEmpty()))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)

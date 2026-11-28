@@ -1,6 +1,9 @@
 package com.example.messenger.presentation.screens.changeaccount
 
 import androidx.lifecycle.ViewModel
+import com.example.messenger.domain.featureflag.FeatureFlag
+import com.example.messenger.domain.featureflag.FeatureFlags
+import com.example.messenger.domain.featureflag.refuses
 import com.example.messenger.domain.usecase.auth.GetCurrentUserUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,6 +15,7 @@ import javax.inject.Inject
 @HiltViewModel
 class ChangeAccountViewModel @Inject constructor(
     private val getCurrentUserUseCase: GetCurrentUserUseCase,
+    private val featureFlags: FeatureFlags,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(ChangeAccountUiState())
     val uiState: StateFlow<ChangeAccountUiState> = _uiState.asStateFlow()
@@ -24,5 +28,8 @@ class ChangeAccountViewModel @Inject constructor(
         }
     }
 
-    fun selectAccount(id: String) = _uiState.update { it.copy(currentAccountId = id) }
+    fun selectAccount(id: String) {
+        if (featureFlags.refuses(FeatureFlag.ACCOUNTS_SWITCH)) return
+        _uiState.update { it.copy(currentAccountId = id) }
+    }
 }

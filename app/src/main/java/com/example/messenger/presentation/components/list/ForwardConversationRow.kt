@@ -20,6 +20,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.messenger.domain.model.Conversation
+import com.example.messenger.domain.richtext.MessageMarkup
 import com.example.messenger.presentation.components.common.MessengerAvatar
 import com.example.messenger.presentation.components.common.pressScale
 import com.example.messenger.presentation.theme.MessengerTheme
@@ -54,7 +55,7 @@ fun ForwardConversationRow(
         Column {
             Text(name, color = tokens.textPrimary, fontSize = 14.sp)
             conversation.lastMessage?.let {
-                Text(it, color = tokens.textMuted, fontSize = 12.sp, maxLines = 1)
+                Text(MessageMarkup.strip(it), color = tokens.textMuted, fontSize = 12.sp, maxLines = 1)
             }
         }
     }

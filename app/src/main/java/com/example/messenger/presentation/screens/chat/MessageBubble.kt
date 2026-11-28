@@ -160,6 +160,7 @@ internal fun MessageBubble(
         }
         is Message.Text -> {
             val chatMessage = ChatMessage(
+                id = msg.id,
                 text = msg.text,
                 isMe = isMe,
                 status = msg.status,

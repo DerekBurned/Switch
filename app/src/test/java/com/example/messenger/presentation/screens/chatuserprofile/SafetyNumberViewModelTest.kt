@@ -58,12 +58,12 @@ class SafetyNumberViewModelTest {
     fun `known peer key shows digits and the verified flag`() = runTest {
         coEvery { peerKeyRegistry.ensurePeerKey("bob") } returns
             PeerKey(uid = "bob", publicKey = peerPublicKey, epoch = 1, verified = true)
+        val myKey = identityKeyStore.create("me").publicKey
         val viewModel = createViewModel()
 
         viewModel.load("bob")
         val state = viewModel.state.first { it.partnerId == "bob" }
 
-        val myKey = identityKeyStore.getOrCreate("me").publicKey
         assertThat(state.available).isTrue()
         assertThat(state.verified).isTrue()
         assertThat(state.digits).isEqualTo(SafetyNumber.compute("me", myKey, "bob", peerPublicKey))

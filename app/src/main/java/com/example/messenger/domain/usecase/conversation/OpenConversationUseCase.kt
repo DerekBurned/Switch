@@ -5,12 +5,12 @@ import com.example.messenger.domain.repository.IConversationRepository
 import com.example.messenger.domain.usecase.auth.GetCurrentUserUseCase
 import javax.inject.Inject
 
-class CreateConversationUseCase @Inject constructor(
+class OpenConversationUseCase @Inject constructor(
     private val conversationRepository: IConversationRepository,
     private val getCurrentUserUseCase: GetCurrentUserUseCase
 ) {
     suspend operator fun invoke(participantId: String): Result<Conversation> {
-        
+
         val currentUser = getCurrentUserUseCase()
             ?: return Result.failure(Exception("User not logged in"))
 
@@ -23,6 +23,6 @@ class CreateConversationUseCase @Inject constructor(
         }
 
         val participantIds = listOf(currentUser.id, participantId)
-        return conversationRepository.createConversation(participantIds)
+        return conversationRepository.openConversation(participantIds)
     }
 }

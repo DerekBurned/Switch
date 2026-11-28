@@ -1,6 +1,7 @@
 package com.example.messenger.presentation.screens.call
 
 import android.app.Application
+import android.content.Intent
 import androidx.lifecycle.SavedStateHandle
 import app.cash.turbine.test
 import assertk.assertThat
@@ -8,6 +9,7 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isTrue
 import com.example.messenger.data.remote.call.ActiveCallHolder
+import com.example.messenger.data.remote.call.CallForegroundService
 import com.example.messenger.data.remote.call.telecom.TelecomCallManager
 import com.example.messenger.domain.featureflag.FeatureFlag
 import com.example.messenger.domain.service.ICallService
@@ -17,7 +19,10 @@ import com.example.messenger.testutil.fakes.FakeConversationRepository
 import com.example.messenger.testutil.fakes.FakeFeatureFlags
 import com.example.messenger.testutil.fakes.FakeUserRepository
 import com.google.firebase.auth.FirebaseAuth
+import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkConstructor
+import io.mockk.unmockkConstructor
 import io.mockk.verify
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
@@ -39,11 +44,12 @@ class CallViewModelTest {
     private val conversationRepository = FakeConversationRepository()
     private val featureFlags = FakeFeatureFlags()
     private val telecomCallManager = mockk<TelecomCallManager>(relaxed = true)
+    private val application = mockk<Application>(relaxed = true)
 
     private fun createViewModel(
         savedStateHandle: SavedStateHandle = SavedStateHandle(),
     ) = CallViewModel(
-        application = mockk<Application>(relaxed = true),
+        application = application,
         auth = mockk<FirebaseAuth>(),
         conversationRepository = conversationRepository,
         userRepository = userRepository,
@@ -62,6 +68,7 @@ class CallViewModelTest {
         localVideoOn: Boolean = false,
         remoteVideoOn: Boolean = false,
         frontCamera: Boolean = true,
+        speakerOn: Boolean = false,
     ) = ActiveCallHolder.ActiveCall(
         callId = "c1",
         callerId = "alice",
@@ -75,16 +82,25 @@ class CallViewModelTest {
         localVideoOn = localVideoOn,
         remoteVideoOn = remoteVideoOn,
         frontCamera = frontCamera,
+        speakerOn = speakerOn,
     )
+
+    private fun verifySent(action: String, times: Int) {
+        verify(exactly = times) { anyConstructed<Intent>().setAction(action) }
+        verify(exactly = times) { application.startService(any()) }
+    }
 
     @BeforeEach
     fun setUp() {
         ActiveCallHolder.clear()
+        mockkConstructor(Intent::class)
+        every { anyConstructed<Intent>().setAction(any()) } answers { self as Intent }
     }
 
     @AfterEach
     fun tearDown() {
         ActiveCallHolder.clear()
+        unmockkConstructor(Intent::class)
     }
 
     @Test
@@ -153,5 +169,110 @@ class CallViewModelTest {
 
         assertThat(createViewModel(outgoingArgs(video = true)).outgoingAllowed).isFalse()
         assertThat(createViewModel(outgoingArgs(video = false)).outgoingAllowed).isTrue()
+    }
+
+    @Test
+    fun `camera turns on when video calls are switched on`() = runTest {
+        val viewModel = createViewModel()
+        ActiveCallHolder.set(activeCall(isVideoCall = true))
+
+        viewModel.toggleCamera()
+
+        verifySent(CallForegroundService.ACTION_TOGGLE_CAMERA, times = 1)
+    }
+
+    @Test
+    fun `camera is not turned on while video calls are switched off`() = runTest {
+        featureFlags.setOff(FeatureFlag.CALLS_VIDEO)
+        val viewModel = createViewModel()
+        ActiveCallHolder.set(activeCall(isVideoCall = true))
+
+        viewModel.toggleCamera()
+
+        verifySent(CallForegroundService.ACTION_TOGGLE_CAMERA, times = 0)
+    }
+
+    @Test
+    fun `camera toggle without an active call is refused while video calls are switched off`() = runTest {
+        featureFlags.setOff(FeatureFlag.CALLS_VIDEO)
+        val viewModel = createViewModel()
+
+        viewModel.toggleCamera()
+
+        verifySent(CallForegroundService.ACTION_TOGGLE_CAMERA, times = 0)
+    }
+
+    @Test
+    fun `camera can still be turned off while video calls are switched off`() = runTest {
+        featureFlags.setOff(FeatureFlag.CALLS_VIDEO)
+        val viewModel = createViewModel()
+        ActiveCallHolder.set(activeCall(isVideoCall = true, localVideoOn = true))
+
+        viewModel.toggleCamera()
+
+        verifySent(CallForegroundService.ACTION_TOGGLE_CAMERA, times = 1)
+    }
+
+    @Test
+    fun `speaker turns on when the speaker is switched on`() = runTest {
+        val viewModel = createViewModel()
+        ActiveCallHolder.set(activeCall())
+
+        viewModel.toggleSpeaker()
+
+        verifySent(CallForegroundService.ACTION_TOGGLE_SPEAKER, times = 1)
+    }
+
+    @Test
+    fun `speaker is not turned on while the speaker is switched off`() = runTest {
+        featureFlags.setOff(FeatureFlag.CALLS_SPEAKER)
+        val viewModel = createViewModel()
+        ActiveCallHolder.set(activeCall())
+
+        viewModel.toggleSpeaker()
+
+        verifySent(CallForegroundService.ACTION_TOGGLE_SPEAKER, times = 0)
+    }
+
+    @Test
+    fun `speaker toggle without an active call is refused while the speaker is switched off`() = runTest {
+        featureFlags.setOff(FeatureFlag.CALLS_SPEAKER)
+        val viewModel = createViewModel()
+
+        viewModel.toggleSpeaker()
+
+        verifySent(CallForegroundService.ACTION_TOGGLE_SPEAKER, times = 0)
+    }
+
+    @Test
+    fun `speaker can still be turned off while the speaker is switched off`() = runTest {
+        featureFlags.setOff(FeatureFlag.CALLS_SPEAKER)
+        val viewModel = createViewModel()
+        ActiveCallHolder.set(activeCall(isVideoCall = true, speakerOn = true))
+
+        viewModel.toggleSpeaker()
+
+        verifySent(CallForegroundService.ACTION_TOGGLE_SPEAKER, times = 1)
+    }
+
+    @Test
+    fun `camera flips when flipping is switched on`() = runTest {
+        val viewModel = createViewModel()
+        ActiveCallHolder.set(activeCall(isVideoCall = true, localVideoOn = true))
+
+        viewModel.switchCamera()
+
+        verifySent(CallForegroundService.ACTION_SWITCH_CAMERA, times = 1)
+    }
+
+    @Test
+    fun `camera flip is refused while flipping is switched off`() = runTest {
+        featureFlags.setOff(FeatureFlag.CALLS_FLIP_CAMERA)
+        val viewModel = createViewModel()
+        ActiveCallHolder.set(activeCall(isVideoCall = true, localVideoOn = true))
+
+        viewModel.switchCamera()
+
+        verifySent(CallForegroundService.ACTION_SWITCH_CAMERA, times = 0)
     }
 }

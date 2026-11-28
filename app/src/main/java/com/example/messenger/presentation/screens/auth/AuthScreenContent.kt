@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -120,6 +121,7 @@ internal fun AuthScreenContent(
                     value = username,
                     onValueChange = onUsernameChange,
                     placeholder = "Enter your username",
+                    modifier = Modifier.testTag("auth_username"),
                 )
                 Spacer(modifier = Modifier.height(14.dp))
             }
@@ -145,7 +147,7 @@ internal fun AuthScreenContent(
                     placeholder = "Enter phone number",
                     enabled = !codeSent,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    modifier = Modifier.fillMaxHeight(),
+                    modifier = Modifier.testTag("auth_phone").fillMaxHeight(),
                 )
             }
         }
@@ -177,6 +179,7 @@ internal fun AuthScreenContent(
                     ringProgress = ringProgress,
                     expired = expired,
                     onRetry = onResendCode,
+                    modifier = Modifier.testTag("auth_code"),
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(

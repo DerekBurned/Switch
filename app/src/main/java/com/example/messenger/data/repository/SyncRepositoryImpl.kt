@@ -120,7 +120,16 @@ class SyncRepositoryImpl @Inject constructor(
             is com.example.messenger.domain.model.Message.Call  -> msg.copy(status = MessageStatus.SENT)
             is com.example.messenger.domain.model.Message.Clip  -> msg.copy(status = MessageStatus.SENT)
         }
-        val result = firestoreService.sendMessage(message)
+        val conversationId = conversationRepository.startConversation(message.conversationId).getOrNull()
+        if (conversationId != null && conversationId != message.conversationId) {
+            entity.conversationId = conversationId
+            messageBox.put(entity)
+        }
+        val result = if (conversationId == null) {
+            Result.failure(IllegalStateException("Conversation ${message.conversationId} could not be started"))
+        } else {
+            firestoreService.sendMessage(message.withConversationId(conversationId))
+        }
         if (result.isSuccess) {
             entity.status = MessageStatus.SENT.name
             messageBox.put(entity)

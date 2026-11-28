@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.messenger.data.media.ClipPlaybackState
@@ -93,8 +94,8 @@ import kotlin.time.Duration.Companion.milliseconds
 internal fun ChatScreenContent(
     uiState: ChatUiState,
     sharedKeyPartnerId: String = "",
-    messageText: String,
-    onMessageTextChange: (String) -> Unit,
+    messageText: TextFieldValue,
+    onMessageTextChange: (TextFieldValue) -> Unit,
     onSendClick: () -> Unit,
     onBackClick: () -> Unit,
     onCallClick: () -> Unit,
@@ -131,6 +132,7 @@ internal fun ChatScreenContent(
     videoFrame: suspend (String) -> File? = { null },
     onAttachClipVideo: (TextureView) -> Unit = {},
     onDetachClipVideo: (TextureView) -> Unit = {},
+    onViewerDownload: (MediaItem) -> Unit = {},
 ) {
     val context = LocalContext.current
     val tokens = messengerTokens
@@ -569,7 +571,7 @@ internal fun ChatScreenContent(
                     media.getOrNull(idx)?.let { item ->
                         val file = mediaCacheFile(context, item)
                         if ((!file.exists() || file.length() == 0L) && item.url.isNotBlank()) {
-                            onDownload(item)
+                            onViewerDownload(item)
                         }
                     }
                 },
@@ -601,7 +603,7 @@ private fun ChatScreenPreview() {
                     isLoading = false,
                     currentUserId = "me",
                 ),
-                messageText = "",
+                messageText = TextFieldValue(""),
                 onMessageTextChange = {},
                 onSendClick = {},
                 onBackClick = {},

@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.messenger.domain.model.Conversation
 import com.example.messenger.domain.model.presence.UserPresence
+import com.example.messenger.domain.richtext.MessageMarkup
 import com.example.messenger.presentation.components.common.MessengerAvatar
 import com.example.messenger.presentation.components.common.PresenceIndicator
 import com.example.messenger.presentation.components.common.sharedElementKey
@@ -80,7 +81,8 @@ fun ConversationListItem(
             ConversationPreview(
                 displayName = displayName,
                 partnerId = partnerId,
-                lastMessage = conversation.lastMessage?.let { message ->
+                lastMessage = conversation.lastMessage?.let { raw ->
+                    val message = MessageMarkup.strip(raw)
                     if (currentUserId.isNotBlank() && conversation.lastMessageSenderId == currentUserId) {
                         "You: $message"
                     } else {
@@ -210,7 +212,7 @@ private fun ConversationListItemPreview() {
                     id = "c1",
                     participantIds = listOf("u1", "u2"),
                     participantNames = listOf("Alice"),
-                    lastMessage = "Hey, how are you?",
+                    lastMessage = "Hey, **how** are you? ||secret||",
                     lastMessageSenderId = "u1",
                     lastMessageTimestamp = 1_700_000_000_000L,
                     unreadCount = 2,

@@ -115,7 +115,7 @@ class MessengerApplication : Application(), Configuration.Provider {
         incomingCallCoordinator.start()
         telecomCallManager.registerPhoneAccount()
         registerMemoryProfiling()
-        e2eeBootstrap.publishKeys()
+        e2eeBootstrap.refresh()
     }
 
     override fun onTrimMemory(level: Int) {

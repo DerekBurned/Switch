@@ -30,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -38,6 +39,7 @@ import com.example.messenger.data.media.GalleryItem
 import com.example.messenger.domain.featureflag.FeatureFlag
 import com.example.messenger.domain.model.MediaItem
 import com.example.messenger.domain.model.voicemessage.ClipKind
+import com.example.messenger.domain.richtext.MessageMarkup
 import com.example.messenger.presentation.base.ObserveAsEvents
 import com.example.messenger.presentation.components.media.FullscreenMediaPager
 import com.example.messenger.presentation.components.media.model.MediaSource
@@ -71,16 +73,20 @@ fun ChatScreenWithNav(
     onBackClick: () -> Unit = {},
     onCallClick: () -> Unit = {},
     onVideoCallClick: () -> Unit = {},
+    onConversationReplaced: (conversationId: String) -> Unit = {},
     onIntercultorProfileClick: (avatarUrl: String?, partnerName: String) -> Unit = { _, _ -> }
 ) {
     val uiState by viewModel.state.collectAsStateWithLifecycle()
     val clipPlayback = viewModel.clipPlayback.collectAsStateWithLifecycle()
-    var messageText by rememberSaveable { mutableStateOf("") }
+    var messageText by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(""))
+    }
 
     val context = LocalContext.current
     ObserveAsEvents(viewModel.effect) { effect ->
         when (effect) {
             is ChatEffect.ShowError -> Toast.makeText(context, effect.message.asString(context), Toast.LENGTH_SHORT).show()
+            is ChatEffect.ConversationReplaced -> onConversationReplaced(effect.conversationId)
         }
     }
 
@@ -172,18 +178,18 @@ fun ChatScreenWithNav(
         messageText = messageText,
         onMessageTextChange = { newText ->
             messageText = newText
-            viewModel.dispatch(ChatIntent.TextChanged(newText))
+            viewModel.dispatch(ChatIntent.TextChanged(newText.text))
         },
         onSendClick = {
-            if (messageText.isNotBlank() || uiState.pendingAttachments.isNotEmpty()) {
-                viewModel.dispatch(ChatIntent.SendMessage(messageText))
-                messageText = ""
+            if (messageText.text.isNotBlank() || uiState.pendingAttachments.isNotEmpty()) {
+                viewModel.dispatch(ChatIntent.SendMessage(messageText.text))
+                messageText = TextFieldValue("")
             }
         },
         onBackClick = onBackClick,
         onCopy = { text ->
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText("message", text))
+            clipboard.setPrimaryClip(ClipData.newPlainText("message", MessageMarkup.strip(text)))
             Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
         },
         onReply = { message -> viewModel.dispatch(ChatIntent.SetReplyTo(message)) },
@@ -241,6 +247,7 @@ fun ChatScreenWithNav(
         videoFrame = viewModel::clipVideoFrame,
         onAttachClipVideo = viewModel::attachClipVideo,
         onDetachClipVideo = viewModel::detachClipVideo,
+        onViewerDownload = { item -> viewModel.dispatch(ChatIntent.ViewerDownload(item)) },
         onLockRecording = { viewModel.dispatch(ChatIntent.LockRecording) },
         onCancelRecording = { viewModel.dispatch(ChatIntent.CancelRecording) },
         onFinishRecording = { viewModel.dispatch(ChatIntent.FinishRecording) },

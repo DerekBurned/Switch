@@ -140,6 +140,11 @@
           "description": "Off: hides Delete for everyone in the message menu.",
           "valueType": "BOOLEAN"
         },
+        "message_rich_text": {
+          "defaultValue": { "useInAppDefault": true },
+          "description": "Off: message text renders as typed, markup and all, and the composer stops offering the formatting actions.",
+          "valueType": "BOOLEAN"
+        },
         "message_reply": {
           "defaultValue": { "useInAppDefault": true },
           "description": "Off: hides Reply in the message menu. Turns off message_swipe_reply and message_reply_jump.",
@@ -322,7 +327,17 @@
         },
         "settings_security": {
           "defaultValue": { "useInAppDefault": true },
-          "description": "The Security row. Its items do nothing until the recovery-code work is merged.",
+          "description": "The Security row, which is the way to reach recovery codes.",
+          "valueType": "BOOLEAN"
+        },
+        "settings_security_placeholders": {
+          "defaultValue": { "useInAppDefault": true },
+          "description": "Two-step verification, Passcode lock and Active sessions on the Security screen. They do nothing yet.",
+          "valueType": "BOOLEAN"
+        },
+        "linked_devices": {
+          "defaultValue": { "useInAppDefault": true },
+          "description": "Linking another device to the account by QR code, and the device certificates behind it.",
           "valueType": "BOOLEAN"
         },
         "settings_notification_controls": {

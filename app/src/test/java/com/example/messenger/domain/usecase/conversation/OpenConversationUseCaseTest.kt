@@ -2,6 +2,7 @@ package com.example.messenger.domain.usecase.conversation
 
 import assertk.assertThat
 import assertk.assertions.containsExactly
+import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isNotNull
@@ -15,11 +16,11 @@ import com.example.messenger.testutil.fakes.FakeConversationRepository
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 
-class CreateConversationUseCaseTest {
+class OpenConversationUseCaseTest {
 
     private val authRepository = FakeAuthRepository()
     private val conversationRepository = FakeConversationRepository()
-    private val useCase = CreateConversationUseCase(
+    private val useCase = OpenConversationUseCase(
         conversationRepository = conversationRepository,
         getCurrentUserUseCase = GetCurrentUserUseCase(authRepository),
     )
@@ -56,7 +57,7 @@ class CreateConversationUseCaseTest {
     }
 
     @Test
-    fun `creates a conversation with both participant ids`() = runTest {
+    fun `opens a conversation with both participant ids without creating it`() = runTest {
         authRepository.loggedInUser = User(id = "me")
         conversationRepository.createdConversation = Conversation(id = "conv42")
 
@@ -64,6 +65,7 @@ class CreateConversationUseCaseTest {
 
         assertThat(result.isFailure).isFalse()
         assertThat(result.getOrNull()).isEqualTo(Conversation(id = "conv42"))
-        assertThat(conversationRepository.createdParticipants).containsExactly(listOf("me", "other"))
+        assertThat(conversationRepository.openedParticipants).containsExactly(listOf("me", "other"))
+        assertThat(conversationRepository.createdParticipants).isEmpty()
     }
 }

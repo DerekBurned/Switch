@@ -84,8 +84,9 @@ fun ChatTextBubble(
                             modifier = Modifier.padding(bottom = 6.dp),
                         )
                     }
-                    Text(
-                        text = message.text,
+                    RichMessageText(
+                        raw = message.text,
+                        messageKey = message.id,
                         color = onBubble,
                         fontSize = 15.sp,
                     )
@@ -127,6 +128,22 @@ private fun ChatTextBubblePreview() {
                     replyToMessageId = "1",
                     replyToText = "Hey, how are you?",
                     replyToSenderLabel = "Alice",
+                ),
+            )
+            ChatTextBubble(
+                message = ChatMessage(
+                    id = "fmt",
+                    text = "**bold** __italic__ ~~gone~~ `mono`",
+                    isMe = false,
+                    timestamp = 1_700_000_120_000L,
+                ),
+            )
+            ChatTextBubble(
+                message = ChatMessage(
+                    id = "spoiler",
+                    text = "The answer is ||forty two||, tap to see",
+                    isMe = true,
+                    timestamp = 1_700_000_180_000L,
                 ),
             )
         }

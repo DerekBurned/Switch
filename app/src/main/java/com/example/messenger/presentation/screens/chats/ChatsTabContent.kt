@@ -1,6 +1,8 @@
 package com.example.messenger.presentation.screens.chats
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
@@ -23,13 +25,15 @@ internal fun ChatsTabContent(
     onMarkUnread: (String) -> Unit,
     onDeleteForMe: (String) -> Unit,
     onDeleteForEveryone: (String) -> Unit,
+    onRetry: () -> Unit = onRefresh,
+    header: (@Composable () -> Unit)? = null,
 ) {
     when {
-        uiState.isLoading -> Box(Modifier.padding(top = topInset)) { ChatsLoading() }
-        uiState.error != null -> Box(Modifier.padding(top = topInset)) {
-            ChatsError(message = uiState.error.asString(), onRetry = onRefresh)
+        uiState.isLoading -> HeaderedState(topInset, header) { ChatsLoading() }
+        uiState.error != null -> HeaderedState(topInset, header) {
+            ChatsError(message = uiState.error.asString(), onRetry = onRetry)
         }
-        uiState.conversations.isEmpty() -> Box(Modifier.padding(top = topInset)) { ChatsEmpty() }
+        uiState.conversations.isEmpty() -> HeaderedState(topInset, header) { ChatsEmpty() }
         else -> ChatsList(
             uiState = uiState,
             topInset = topInset,
@@ -40,7 +44,20 @@ internal fun ChatsTabContent(
             onMarkUnread = onMarkUnread,
             onDeleteForMe = onDeleteForMe,
             onDeleteForEveryone = onDeleteForEveryone,
+            header = header,
         )
+    }
+}
+
+@Composable
+private fun HeaderedState(
+    topInset: Dp,
+    header: (@Composable () -> Unit)?,
+    content: @Composable () -> Unit,
+) {
+    Column(Modifier.fillMaxSize().padding(top = topInset)) {
+        header?.invoke()
+        Box(Modifier.weight(1f)) { content() }
     }
 }
 

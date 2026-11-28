@@ -2,10 +2,12 @@ package com.example.messenger.presentation.screens.chats
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.messenger.domain.featureflag.FeatureFlag
+import com.example.messenger.domain.featureflag.FeatureFlags
+import com.example.messenger.domain.featureflag.refuses
 import com.example.messenger.domain.repository.IUserRepository
 import com.example.messenger.domain.usecase.auth.ObserveAuthStateUseCase
 import com.example.messenger.domain.usecase.conversation.ClearConversationForMeUseCase
-import com.example.messenger.domain.usecase.conversation.CreateConversationUseCase
 import com.example.messenger.domain.usecase.conversation.DeleteConversationForEveryoneUseCase
 import com.example.messenger.domain.usecase.conversation.DeleteConversationUseCase
 import com.example.messenger.domain.usecase.conversation.GetConversationsUseCase
@@ -38,12 +40,12 @@ class ChatsViewModel @Inject constructor(
     private val clearConversationForMeUseCase: ClearConversationForMeUseCase,
     private val markConversationAsReadUseCase: MarkConversationAsReadUseCase,
     private val markConversationAsUnreadUseCase: MarkConversationAsUnreadUseCase,
-    private val createConversationUseCase: CreateConversationUseCase,
     private val syncConversationsUseCase: SyncConversationsUseCase,
     private val observeUserPresenceUseCase: ObserveUserPresenceUseCase,
     private val observeAuthStateUseCase: ObserveAuthStateUseCase,
     private val userRepository: IUserRepository,
-    private val firebaseAuth: FirebaseAuth
+    private val firebaseAuth: FirebaseAuth,
+    private val featureFlags: FeatureFlags,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -191,6 +193,7 @@ class ChatsViewModel @Inject constructor(
     }
 
     fun deleteForMe(conversationId: String) {
+        if (featureFlags.refuses(FeatureFlag.CHAT_LIST_DELETE)) return
         viewModelScope.launch {
             val result = clearConversationForMeUseCase(conversationId)
             result.onFailure { e -> _uiState.update { it.copy(error = e.message?.toUiText()) } }
@@ -198,6 +201,7 @@ class ChatsViewModel @Inject constructor(
     }
 
     fun deleteForEveryone(conversationId: String) {
+        if (featureFlags.refuses(FeatureFlag.CHAT_LIST_DELETE_FOR_EVERYONE)) return
         viewModelScope.launch {
             val result = deleteConversationForEveryoneUseCase(conversationId)
             result.onFailure { e -> _uiState.update { it.copy(error = e.message?.toUiText()) } }
@@ -205,6 +209,7 @@ class ChatsViewModel @Inject constructor(
     }
 
     fun markAsRead(conversationId: String) {
+        if (featureFlags.refuses(FeatureFlag.CHAT_LIST_MARK_READ)) return
         viewModelScope.launch {
             markConversationAsReadUseCase(conversationId)
                 .onFailure { e -> _uiState.update { it.copy(error = e.message?.toUiText()) } }
@@ -212,31 +217,21 @@ class ChatsViewModel @Inject constructor(
     }
 
     fun markAsUnread(conversationId: String) {
+        if (featureFlags.refuses(FeatureFlag.CHAT_LIST_MARK_READ)) return
         viewModelScope.launch {
             markConversationAsUnreadUseCase(conversationId)
                 .onFailure { e -> _uiState.update { it.copy(error = e.message?.toUiText()) } }
         }
     }
 
-    fun createConversation(participantId: String) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
-            val result = createConversationUseCase(participantId)
-            result.fold(
-                onSuccess = { _uiState.update { it.copy(isLoading = false) } },
-                onFailure = { e ->
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            error = e.message?.toUiText()
-                        )
-                    }
-                }
-            )
-        }
+    fun refresh() {
+        if (featureFlags.refuses(FeatureFlag.CHAT_LIST_PULL_REFRESH)) return
+        sync()
     }
 
-    fun refresh() {
+    fun retry() = sync()
+
+    private fun sync() {
         viewModelScope.launch {
             _uiState.update { it.copy(isRefreshing = true) }
             syncConversationsUseCase()

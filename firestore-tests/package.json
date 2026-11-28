@@ -1,0 +1,19 @@
+{
+  "name": "messenger-firestore-tests",
+  "version": "1.0.0",
+  "description": "Security rules tests for firestore.rules, run against the Firestore emulator.",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test --test-concurrency=1",
+    "emulator": "firebase --config ../firebase.json emulators:exec --only firestore --project demo-messenger \"npm test\""
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "5.0.2",
+    "firebase": "12.19.0"
+  }
+}

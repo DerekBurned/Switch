@@ -58,6 +58,7 @@ class SyncRepositoryImplIntegrationTest {
             syncQueueBox = obx.box(),
             firestoreService = firestore,
             authService = auth,
+            conversationRepository = conversationRepository,
         )
     }
 
@@ -94,6 +95,49 @@ class SyncRepositoryImplIntegrationTest {
         assertThat(queued()).isEmpty()
         assertThat(status("m1")).isEqualTo(MessageStatus.SENT.name)
         coVerify { firestore.sendMessage(match { it.id == "m1" && it.status == MessageStatus.SENT }, any()) }
+    }
+
+    @Test
+    fun `a queued resend starts its conversation before sending`() = runTest {
+        seedMessage("m1")
+        queue("m1")
+        var startedBeforeSend = false
+        coEvery { firestore.sendMessage(any(), any()) } coAnswers {
+            startedBeforeSend = "c1" in conversationRepository.startedIds
+            Result.success(Unit)
+        }
+
+        syncRepository.processSyncQueue()
+
+        assertThat(startedBeforeSend).isTrue()
+        assertThat(queued()).isEmpty()
+    }
+
+    @Test
+    fun `a queued resend for an adopted draft is sent under the partner's conversation`() = runTest {
+        seedMessage("m1")
+        queue("m1")
+        conversationRepository.adoptions.value = mapOf("c1" to "c9")
+        coEvery { firestore.sendMessage(any(), any()) } returns Result.success(Unit)
+
+        syncRepository.processSyncQueue()
+
+        coVerify { firestore.sendMessage(match { it.id == "m1" && it.conversationId == "c9" }, any()) }
+        assertThat(obx.box<ObxMessage>().all.single().conversationId).isEqualTo("c9")
+        assertThat(queued()).isEmpty()
+    }
+
+    @Test
+    fun `a queued resend whose conversation can't be started isn't sent and stays queued`() = runTest {
+        seedMessage("m1")
+        queue("m1")
+        conversationRepository.failWith = IllegalStateException("not stored or opened")
+
+        syncRepository.processSyncQueue()
+
+        assertThat(queued().single().retryCount).isEqualTo(1)
+        assertThat(status("m1")).isEqualTo(MessageStatus.FAILED.name)
+        coVerify(exactly = 0) { firestore.sendMessage(any(), any()) }
     }
 
     @Test

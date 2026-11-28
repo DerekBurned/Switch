@@ -164,6 +164,19 @@ class RemoteConfigFeatureFlagsTest {
         assertThat(FeatureFlag.unknownKeys(BuildConfig.FEATURES_OFF_IN_RELEASE)).isEmpty()
     }
 
+    @Test
+    fun `release keeps the Security row for recovery codes and hides its placeholder rows`() {
+        val offInRelease = FeatureFlag.parseKeys(BuildConfig.FEATURES_OFF_IN_RELEASE)
+
+        assertThat(FeatureFlag.SETTINGS_SECURITY in offInRelease).isFalse()
+        assertThat(FeatureFlag.SETTINGS_SECURITY_PLACEHOLDERS in offInRelease).isTrue()
+    }
+
+    @Test
+    fun `linking devices stays off in release until it ships`() {
+        assertThat(FeatureFlag.LINKED_DEVICES in FeatureFlag.parseKeys(BuildConfig.FEATURES_OFF_IN_RELEASE)).isTrue()
+    }
+
     private fun value(source: Int, asBoolean: Boolean): FirebaseRemoteConfigValue = mockk {
         every { this@mockk.source } returns source
         every { asBoolean() } returns asBoolean

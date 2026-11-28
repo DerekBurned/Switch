@@ -19,6 +19,7 @@ sealed interface ChatIntent : UiIntent {
     data object ClearForward : ChatIntent
     data object ClearError : ChatIntent
     data class DownloadMedia(val item: MediaItem) : ChatIntent
+    data class ViewerDownload(val item: MediaItem) : ChatIntent
     data class CancelUpload(val messageId: String, val itemId: String) : ChatIntent
     data class CancelDownload(val itemId: String) : ChatIntent
     data class ToggleAttachment(val uri: Uri, val kind: String) : ChatIntent

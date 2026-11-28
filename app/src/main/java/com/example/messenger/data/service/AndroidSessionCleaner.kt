@@ -3,12 +3,13 @@ package com.example.messenger.data.service
 import android.content.Context
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
+import com.example.messenger.data.crypto.E2eeBootstrap
+import com.example.messenger.data.device.DeviceRegistry
 import com.example.messenger.data.media.ClipPlaybackController
 import com.example.messenger.data.media.MediaCache
 import com.example.messenger.data.media.VideoNoteRecorder
 import com.example.messenger.data.media.VoiceDraftStore
 import com.example.messenger.data.media.VoiceRecorder
-import com.example.messenger.data.remote.firebase.FirestoreService
 import com.example.messenger.domain.service.ISessionCleaner
 import com.google.firebase.messaging.FirebaseMessaging
 import dagger.Lazy
@@ -23,11 +24,12 @@ import javax.inject.Singleton
 @Singleton
 class AndroidSessionCleaner @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val firestoreService: FirestoreService,
+    private val deviceRegistry: DeviceRegistry,
     private val playbackController: Lazy<ClipPlaybackController>,
     private val voiceRecorder: Lazy<VoiceRecorder>,
     private val videoNoteRecorder: Lazy<VideoNoteRecorder>,
     private val voiceDrafts: Lazy<VoiceDraftStore>,
+    private val e2eeBootstrap: Lazy<E2eeBootstrap>,
 ) : ISessionCleaner {
 
     override suspend fun clearOnLogout(uid: String?) {
@@ -37,9 +39,10 @@ class AndroidSessionCleaner @Inject constructor(
             videoNoteRecorder.get().cancel()
         }
         voiceDrafts.get().clear()
+        e2eeBootstrap.get().stop()
 
         if (uid != null) {
-            firestoreService.deleteFcmToken(uid)
+            deviceRegistry.signOut(uid).onFailure { Log.w(TAG, "could not sign this device out", it) }
         }
         runCatching { FirebaseMessaging.getInstance().deleteToken().await() }
             .onFailure { Log.w(TAG, "deleteToken failed", it) }
@@ -57,7 +60,8 @@ class AndroidSessionCleaner @Inject constructor(
     override suspend fun clearOnDelete(uid: String?) {
         clearOnLogout(uid)
         if (uid != null) {
-            wipe(File(File(context.filesDir, E2EE_DIR), identityKeyFile(uid)))
+            runCatching { e2eeBootstrap.get().forget(uid) }
+                .onFailure { Log.w(TAG, "could not wipe encryption keys", it) }
         }
         Log.d(TAG, "device data wiped (uid=$uid)")
     }
@@ -67,11 +71,8 @@ class AndroidSessionCleaner @Inject constructor(
             .onFailure { Log.w(TAG, "could not wipe ${target.name}", it) }
     }
 
-    private fun identityKeyFile(uid: String) = "identity_v1_$uid.bin"
-
     private companion object {
         const val TAG = "SessionCleaner"
-        const val E2EE_DIR = "e2ee"
         const val COIL_DIR = "image_cache"
     }
 }

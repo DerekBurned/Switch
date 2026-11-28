@@ -1,3 +1,4 @@
+import java.time.Duration
 import java.util.Properties
 
 plugins {
@@ -32,10 +33,11 @@ android {
         "partner_profile_mute",
         "partner_profile_block",
         "settings_privacy_controls",
-        "settings_security",
+        "settings_security_placeholders",
         "settings_notification_controls",
         "settings_data_storage",
         "settings_language",
+        "linked_devices",
     )
 
     defaultConfig {
@@ -98,7 +100,13 @@ android {
                 "proguard-rules.pro"
             )
         }
+        create("e2e") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".e2e"
+            matchingFallbacks += "debug"
+        }
     }
+    testBuildType = "e2e"
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
@@ -130,6 +138,7 @@ android {
                 test.useJUnitPlatform()
                 test.maxHeapSize = "512m"
                 test.maxParallelForks = 1
+                test.timeout.set(Duration.ofMinutes(20))
                 test.inputs.file(rootProject.file("remoteconfig.template.json"))
                     .withPropertyName("remoteConfigTemplate")
                     .withPathSensitivity(PathSensitivity.RELATIVE)
@@ -217,6 +226,8 @@ dependencies {
 
     // Tink (E2EE crypto primitives)
     implementation(libs.tink.android)
+    implementation(libs.play.services.auth.blockstore)
+    implementation(libs.zxing.core)
     implementation(libs.libphonenumber)
 
     //AgoraRTC
@@ -257,8 +268,11 @@ dependencies {
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.ui.test.junit4)
+    androidTestImplementation(libs.androidx.test.uiautomator)
+    androidTestImplementation(libs.androidx.test.rules)
     debugImplementation(libs.androidx.ui.tooling)
     debugImplementation(libs.androidx.ui.test.manifest)
+    "e2eImplementation"(libs.androidx.ui.test.manifest)
 }
 
 kover {

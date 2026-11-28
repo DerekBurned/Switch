@@ -4,6 +4,9 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.messenger.R
+import com.example.messenger.domain.featureflag.FeatureFlag
+import com.example.messenger.domain.featureflag.FeatureFlags
+import com.example.messenger.domain.featureflag.refuses
 import com.example.messenger.domain.repository.IUserRepository
 import com.example.messenger.domain.usecase.auth.GetCurrentUserUseCase
 import com.example.messenger.domain.usecase.user.GetUserByIdUseCase
@@ -22,7 +25,8 @@ import javax.inject.Inject
 class ProfileViewModel @Inject constructor(
     private val getCurrentUserUseCase: GetCurrentUserUseCase,
     private val getUserByIdUseCase: GetUserByIdUseCase,
-    private val userRepository: IUserRepository
+    private val userRepository: IUserRepository,
+    private val featureFlags: FeatureFlags,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ProfileUiState())
@@ -68,7 +72,13 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
+    fun addCameraPhoto(uri: Uri) {
+        if (featureFlags.refuses(FeatureFlag.PROFILE_AVATAR_CAMERA)) return
+        addPhoto(uri)
+    }
+
     fun addPhoto(uri: Uri) {
+        if (featureFlags.refuses(FeatureFlag.PROFILE_AVATAR_UPLOAD)) return
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
             userRepository.uploadAvatar(uri).fold(

@@ -66,7 +66,7 @@ class AuthRepositoryImpl @Inject constructor(
                         )
                     }
                 }
-                e2eeBootstrap.publishKeys()
+                e2eeBootstrap.refresh()
                 return Resource.Success(existing)
             }
 
@@ -96,7 +96,7 @@ class AuthRepositoryImpl @Inject constructor(
                 Log.d(TAG, "loginWithPhone: REGISTER creating Firestore profile for ${it.id}")
                 firestore.createUserProfile(it).getOrThrow()
                 Log.d(TAG, "loginWithPhone: profile created")
-                e2eeBootstrap.publishKeys()
+                e2eeBootstrap.refresh()
             }
             Resource.Success(user)
         } catch (e: Exception) {
